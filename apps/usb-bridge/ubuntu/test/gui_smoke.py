@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(sys.argv[1])))
 from bridge_gui import BridgeWindow, Gtk
 
 window = BridgeWindow()
+assert window.get_title() == "Orca Activity Deck USB Bridge"
 window.show_all()
 
 

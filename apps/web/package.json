@@ -2,5 +2,5 @@
   "name": "@orca/web",
   "version": "0.1.0",
   "private": true,
-  "description": "IP-accessible HTTPS web server and browser client for Orca Bot Widget."
+  "description": "IP-accessible HTTPS web server and browser client for Orca Activity Deck."
 }

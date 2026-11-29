@@ -114,7 +114,7 @@ function mountApp(status: AuthStatus): void {
     const hint = document.getElementById('mode-hint');
     if (hint && canPair) {
       hint.textContent = status.writesEnabled
-        ? 'Widget 서버의 Orca 소유자 연결을 통해 조회·응답·상태 변경을 수행합니다.'
+        ? 'Orca Activity Deck 서버의 Orca 소유자 연결을 통해 조회·응답·상태 변경을 수행합니다.'
         : '현재 브라우저 세션은 읽기 전용입니다. 조회만 가능합니다.';
     }
   });
@@ -184,7 +184,7 @@ async function bootstrap(): Promise<void> {
     const badge = document.getElementById('demo-badge');
     const subtitle = document.getElementById('mode-description');
     if (badge) badge.textContent = 'WEB · HTTPS 로그인 필요';
-    if (subtitle) subtitle.textContent = 'Widget 서버 계정으로 로그인해 Orca Launchpad에 접속하세요.';
+    if (subtitle) subtitle.textContent = 'Orca Activity Deck 서버 계정으로 로그인하세요.';
     if (mainEl) mainEl.hidden = true;
     if (refreshButton) refreshButton.hidden = true;
     if (settingsButton) settingsButton.hidden = true;
@@ -201,7 +201,7 @@ async function bootstrap(): Promise<void> {
     const badge = document.getElementById('demo-badge');
     const subtitle = document.getElementById('mode-description');
     if (badge) badge.textContent = 'WEB · HTTPS 로그인 필요';
-    if (subtitle) subtitle.textContent = 'Widget 서버 계정으로 로그인해 Orca Launchpad에 접속하세요.';
+    if (subtitle) subtitle.textContent = 'Orca Activity Deck 서버 계정으로 로그인하세요.';
     if (mainEl) mainEl.hidden = true;
     if (refreshButton) refreshButton.hidden = true;
     if (settingsButton) settingsButton.hidden = true;

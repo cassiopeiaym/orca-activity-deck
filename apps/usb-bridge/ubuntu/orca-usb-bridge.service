@@ -1,5 +1,5 @@
 [Unit]
-Description=Orca Bot Widget USB bridge
+Description=Orca Activity Deck USB bridge
 
 [Service]
 Type=notify

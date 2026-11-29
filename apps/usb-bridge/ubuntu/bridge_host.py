@@ -306,7 +306,7 @@ def serve():
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="orca-usb-bridge", description="Manage the Android USB bridge on Ubuntu.")
+    parser = argparse.ArgumentParser(prog="orca-usb-bridge", description="Manage the Orca Activity Deck USB bridge on Ubuntu.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("devices", help="List Android devices connected over USB.")
     commands.add_parser("status", help="Show the user service and USB connection status.")

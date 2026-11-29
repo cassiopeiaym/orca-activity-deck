@@ -7,6 +7,15 @@ import { OrcaReadAdapter } from '../../../packages/orca-adapter/src/index.ts';
 import { pairingPath, RemoteSession } from './remote-session.ts';
 import { validateChoice, validateList, validateRef, validateStatus } from './validation.ts';
 
+const productName = 'Orca Activity Deck';
+if (app.isPackaged) {
+  // Use the installed profile name for storage even after the menu gets its display name.
+  const profile = app.getPath('userData');
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+}
+app.prependOnceListener('will-finish-launching', () => app.setName(productName));
+
 const demoFlag = '--orca-start-demo';
 const remoteFlag = '--orca-start-remote';
 const launchMode = process.argv.includes(demoFlag) ? 'demo' :
@@ -67,7 +76,7 @@ async function createWindow(): Promise<void> {
     backgroundColor: '#06080d',
     autoHideMenuBar: true,
     ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 15 } } : {}),
-    title: mode === 'remote' ? 'Orca Bot Widget — 원격 Orca' : liveMode ? 'Orca Bot Widget — 로컬 Orca' : 'Orca Bot Widget — DEMO',
+    title: `${productName} — ${mode === 'remote' ? '원격 Orca' : liveMode ? '로컬 Orca' : 'DEMO'}`,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: [`--orca-widget-mode=${mode}`],
@@ -142,8 +151,11 @@ async function createWindow(): Promise<void> {
         await wait(() => !!document.querySelector('input[name="choice"]'));
         document.querySelector('input[name="choice"]').click(); document.querySelector('#detail form button[type="submit"]').click();
         await wait(() => document.getElementById('notice').textContent.includes('데모 변경 확인') && document.querySelectorAll('[data-item-key]').length === 0);
-        return { badge: document.getElementById('demo-badge')?.textContent, guideReady, dialogFocused, focusRestored, initial, filtered, remaining: document.querySelectorAll('[data-item-key]').length, answered: document.getElementById('detail').textContent.includes('진행 중'), api: typeof window.orcaDemo?.listBots };
+        return { title: document.title, settingsBrand: document.getElementById('settings-eyebrow').textContent, badge: document.getElementById('demo-badge')?.textContent, guideReady, dialogFocused, focusRestored, initial, filtered, remaining: document.querySelectorAll('[data-item-key]').length, answered: document.getElementById('detail').textContent.includes('진행 중'), api: typeof window.orcaDemo?.listBots };
       })()`);
+      if (app.getName() !== productName || !result.title.startsWith(productName) || result.settingsBrand !== productName) {
+        throw Error('Installed application branding does not match the displayed product name');
+      }
       if (!result.badge?.includes('DEMO') || !result.guideReady || !result.dialogFocused || !result.focusRestored || result.initial !== 6 || result.filtered !== 3 || result.remaining !== 0 || !result.answered || result.api !== 'function') throw Error('Smoke assertion failed: ' + JSON.stringify(result));
       console.log('ELECTRON_SMOKE_OK', JSON.stringify(result));
       app.quit();

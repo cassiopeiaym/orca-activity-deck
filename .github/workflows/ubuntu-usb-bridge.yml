@@ -63,7 +63,7 @@ jobs:
           (cd release/ubuntu-usb-bridge && sha256sum "$(basename "$deb")" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orca-usb-bridge-ubuntu-${{ matrix.arch }}
+          name: orca-activity-deck-usb-bridge-ubuntu-${{ matrix.arch }}
           path: release/ubuntu-usb-bridge/
           if-no-files-found: error
           retention-days: 14

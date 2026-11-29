@@ -21,7 +21,7 @@ async function main(): Promise<void> {
     bridgeToken: process.env.ORCA_BRIDGE_TOKEN || undefined
   });
 
-  console.log(`Orca Bot Widget USB bridge listening at ${running.url} (mode=${mode}, writes=${running.writesEnabled})`);
+  console.log(`Orca Activity Deck USB bridge listening at ${running.url} (mode=${mode}, writes=${running.writesEnabled})`);
   console.log(`Next on this computer: npm run bridge:adb -- ${running.port}`);
   console.log(`Then open Android app -> USB 브리지 모드 (port ${running.port}).`);
 

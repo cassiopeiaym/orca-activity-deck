@@ -22,7 +22,7 @@ const keyCertificate = execFileSync(keytool, [
   '-exportcert', '-alias', 'orca-widget-release', '-keystore', keyStore, '-storepass:file', password
 ]);
 if (createHash('sha256').update(keyCertificate).digest('hex') !== expected) {
-  throw new Error('This keystore does not match the pinned Orca Widget release certificate.');
+  throw new Error('This keystore does not match the pinned Orca Activity Deck release certificate.');
 }
 
 const buildTools = join(sdk, 'build-tools', '35.0.0');

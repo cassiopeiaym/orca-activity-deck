@@ -1,6 +1,7 @@
 appId: dev.orcawidget.desktop
-productName: Orca Bot Widget
+productName: Orca Activity Deck
 extraMetadata:
+  # Keep the profile and OS credential namespace used by existing installations.
   productName: Orca Bot Widget
 artifactName: orca-activity-deck-${version}-${os}-${arch}.${ext}
 directories:
@@ -23,8 +24,10 @@ mac:
 linux:
   target: deb
   category: Utility
-  executableName: orca-bot-widget
+  executableName: orca-activity-deck
   maintainer: cassiopeiaym <cassiopeiaym@users.noreply.github.com>
+deb:
+  packageName: orca-bot-widget
 win:
   target: nsis
   signExecutable: false

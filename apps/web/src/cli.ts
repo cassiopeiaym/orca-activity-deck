@@ -30,7 +30,7 @@ async function main(): Promise<void> {
     allowLiveWrites: process.env.ORCA_WEB_ENABLE_WRITES === '1'
   });
 
-  console.log(`Orca Bot Widget web server listening at ${running.url} (mode=${mode})`);
+  console.log(`Orca Activity Deck web server listening at ${running.url} (mode=${mode})`);
 
   const shutdown = () => {
     void running.close().finally(() => process.exit(0));

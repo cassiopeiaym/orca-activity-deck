@@ -69,7 +69,7 @@ const flagValue = name => {
   return idx >= 0 ? args[idx + 1] : undefined;
 };
 
-console.log('=== Orca Bot Widget Connection Diagnostics ===');
+console.log('=== Orca Activity Deck Connection Diagnostics ===');
 
 const tsIp4 = runCommand('tailscale', ['ip', '-4']);
 const tsIp6 = runCommand('tailscale', ['ip', '-6']);

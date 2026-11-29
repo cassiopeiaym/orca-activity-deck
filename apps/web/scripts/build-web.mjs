@@ -28,8 +28,8 @@ if (!desktopHtml.includes(headerActionsTarget)) {
 
 const authPanelMarkup = `
     <section id="web-auth-panel" hidden aria-labelledby="web-auth-title">
-      <h2 id="web-auth-title">Orca Bot Widget 로그인</h2>
-      <p id="web-auth-mode" class="hint">Widget 서버 계정을 입력해 주세요.</p>
+      <h2 id="web-auth-title">Orca Activity Deck 로그인</h2>
+      <p id="web-auth-mode" class="hint">Orca Activity Deck 서버 계정을 입력해 주세요.</p>
       <form id="web-login-form">
         <label for="web-username">아이디</label>
         <input id="web-username" name="username" type="text" required autocomplete="username" maxlength="64" />

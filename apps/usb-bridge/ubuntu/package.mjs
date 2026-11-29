@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const version = '0.1.1';
+const version = '0.1.2';
 const architecture = { x64: 'amd64', arm64: 'arm64' }[process.arch];
 if (process.platform !== 'linux' || !architecture || !process.version.startsWith('v24.')) {
   throw new Error('Build the Ubuntu package on native amd64 or arm64 Linux with a Node.js 24 distribution.');
@@ -61,7 +61,7 @@ try {
     'Priority: optional',
     'Depends: adb, android-sdk-platform-tools-common, python3 (>= 3.10), systemd, libc6 (>= 2.28), libstdc++6, libgcc-s1',
     'Recommends: python3-gi, gir1.2-gtk-3.0',
-    'Description: Orca Bot Widget USB bridge for Ubuntu',
+    'Description: Orca Activity Deck USB bridge for Ubuntu',
     ' User service, command-line controls, and a GTK launcher for Android USB connections.',
     ''
   ].join('\n'));

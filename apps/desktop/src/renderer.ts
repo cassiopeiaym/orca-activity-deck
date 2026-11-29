@@ -125,14 +125,14 @@ function syncModeChrome(): void {
   if (backBtn) backBtn.textContent = t('action.close');
 
   if (mode === 'demo') {
-    document.title = `Orca Bot Widget — ${t('badge.demo')}`;
+    document.title = `Orca Activity Deck — ${t('badge.demo')}`;
     badge.textContent = t('badge.demo');
     stateLabel.textContent = t('state.demo');
     desc.textContent = t('desc.demo');
     hint.textContent = t('hint.demo');
     modeSwitch.textContent = t('action.openRemote');
   } else if (mode === 'live') {
-    document.title = `Orca Bot Widget — ${t('state.live')}`;
+    document.title = `Orca Activity Deck — ${t('state.live')}`;
     badge.textContent = t('badge.live');
     badge.dataset.state = 'connected';
     stateLabel.textContent = t('state.live');
@@ -140,7 +140,7 @@ function syncModeChrome(): void {
     hint.textContent = t('hint.live');
     modeSwitch.textContent = t('action.openRemote');
   } else {
-    document.title = `Orca Bot Widget — ${t(mode === 'usb' ? 'state.usbWaiting' : 'state.remoteWaiting')}`;
+    document.title = `Orca Activity Deck — ${t(mode === 'usb' ? 'state.usbWaiting' : 'state.remoteWaiting')}`;
     modeSwitch.textContent = t('action.openDemo');
     const usb = mode === 'usb';
     if (activeConnection?.address) {

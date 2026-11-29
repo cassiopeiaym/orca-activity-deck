@@ -59,11 +59,13 @@ jobs:
             exit 1
           fi
           deb="${debs[0]}"
+          test "$(dpkg-deb -f "$deb" Package)" = orca-bot-widget
           sudo apt-get update
           sudo apt-get install -y xvfb "./$deb"
-          bin=$(command -v orca-bot-widget || echo "/opt/Orca Bot Widget/orca-bot-widget")
+          grep -Fx 'Name=Orca Activity Deck' /usr/share/applications/orca-activity-deck.desktop
+          bin=$(command -v orca-activity-deck || echo "/opt/Orca Activity Deck/orca-activity-deck")
           test -x "$bin"
-          ls -l "/opt/Orca Bot Widget/chrome-sandbox" || true
+          ls -l "/opt/Orca Activity Deck/chrome-sandbox" || true
           timeout 45s xvfb-run -a "$bin" | tee "$RUNNER_TEMP/linux-smoke.log"
           grep -F 'ELECTRON_SMOKE_OK' "$RUNNER_TEMP/linux-smoke.log"
           (cd release && sha256sum "$(basename "$deb")" > SHA256SUMS.txt && cat SHA256SUMS.txt)

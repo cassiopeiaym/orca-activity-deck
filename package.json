@@ -1,6 +1,6 @@
 {
-  "name": "orca-bot-widget",
-  "version": "0.1.4",
+  "name": "orca-activity-deck",
+  "version": "0.1.5",
   "private": true,
   "workspaces": [
     "apps/*",

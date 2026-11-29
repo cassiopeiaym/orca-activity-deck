@@ -18,7 +18,7 @@ DEVICE_LABELS = {"device": "승인됨", "unauthorized": "폰에서 USB 디버깅
 
 class BridgeWindow(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Orca USB Bridge")
+        super().__init__(title="Orca Activity Deck USB Bridge")
         self.set_default_size(440, -1)
         self.set_border_width(20)
         self.connect("destroy", Gtk.main_quit)

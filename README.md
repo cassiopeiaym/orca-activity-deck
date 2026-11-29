@@ -8,14 +8,14 @@ Orca Activity Deck is an independent companion for Orca Bot Items. View Items ac
 
 | Platform | Release asset | Setup |
 | --- | --- | --- |
-| macOS (Apple Silicon) | `.dmg` | Open the image and move the app to Applications. |
+| macOS (Apple Silicon) | `.dmg` | Open the image and move **Orca Activity Deck** to Applications. If you installed an earlier preview, quit it and remove its old app bundle from Applications after opening the new app. |
 | Windows (x64 or ARM64) | `-setup.exe` | Choose the installer for your system architecture. |
 | Ubuntu desktop (amd64 or arm64) | `orca-activity-deck-*-linux-*.deb` | Install the matching file with `sudo apt install ./FILE.deb`. |
-| Ubuntu USB bridge (amd64 or arm64) | `orca-activity-deck-usb-bridge_*.deb` | Install the package and open **Orca USB Bridge**, or run `orca-usb-bridge connect` over SSH. |
+| Ubuntu USB bridge (amd64 or arm64) | `orca-activity-deck-usb-bridge_*.deb` | Install the package and open **Orca Activity Deck USB Bridge**, or run `orca-usb-bridge connect` over SSH. |
 | Android | Signed `.apk` | Install the APK on the phone. Choose Remote Orca or USB Bridge in the app. |
 | Web server | `orca-activity-deck-web-*.tar.gz` | Extract the archive and follow the included setup guide. |
 
-Release asset names start with `orca-activity-deck`. Check the download against `SHA256SUMS.txt` listed in the release. Preview installers may appear as **Orca Bot Widget** on the device.
+Release asset names start with `orca-activity-deck`. Check the download against `SHA256SUMS.txt` listed in the release.
 
 ## Connect
 

@@ -1,9 +1,9 @@
 {
   "name": "@orca/desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "main": "dist/main.cjs",
-  "description": "A desktop app for viewing and managing Orca Bot Items.",
+  "description": "Orca Activity Deck for viewing and managing Orca Bot Items.",
   "homepage": "https://github.com/cassiopeiaym/orca-activity-deck",
   "author": {
     "name": "cassiopeiaym"
