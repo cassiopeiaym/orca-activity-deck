@@ -2,7 +2,7 @@ appId: dev.orcawidget.desktop
 productName: Orca Bot Widget
 extraMetadata:
   productName: Orca Bot Widget
-artifactName: orca-bot-widget-${version}-${os}-${arch}.${ext}
+artifactName: orca-activity-deck-${version}-${os}-${arch}.${ext}
 directories:
   app: apps/desktop
   output: release
@@ -28,4 +28,4 @@ linux:
 win:
   target: nsis
   signExecutable: false
-  artifactName: orca-bot-widget-${version}-windows-${arch}-setup.${ext}
+  artifactName: orca-activity-deck-${version}-windows-${arch}-setup.${ext}

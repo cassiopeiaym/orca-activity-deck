@@ -69,7 +69,7 @@ jobs:
           (cd release && sha256sum "$(basename "$deb")" > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: orca-bot-widget-linux-${{ matrix.arch }}
+          name: orca-activity-deck-linux-${{ matrix.arch }}
           path: |
             release/*-linux-*.deb
             release/SHA256SUMS.txt

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const version = '0.1.0';
+const version = '0.1.1';
 const architecture = { x64: 'amd64', arm64: 'arm64' }[process.arch];
 if (process.platform !== 'linux' || !architecture || !process.version.startsWith('v24.')) {
   throw new Error('Build the Ubuntu package on native amd64 or arm64 Linux with a Node.js 24 distribution.');
@@ -68,7 +68,7 @@ try {
 
   const output = join(root, 'release/ubuntu-usb-bridge');
   await mkdir(output, { recursive: true });
-  const artifact = join(output, `orca-usb-bridge_${version}_${architecture}.deb`);
+  const artifact = join(output, `orca-activity-deck-usb-bridge_${version}_${architecture}.deb`);
   execFileSync('dpkg-deb', ['--root-owner-group', '-Zxz', '-z3', '--build', staging, artifact], { stdio: 'inherit' });
   console.log(artifact);
 } finally {

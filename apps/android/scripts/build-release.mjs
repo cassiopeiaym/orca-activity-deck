@@ -40,7 +40,7 @@ const releases = fileURLToPath(new URL('../../../release/android-signed/', impor
 await mkdir(releases, { recursive: true });
 const staging = await mkdtemp(join(releases, '.signing-'));
 try {
-  const name = `orca-bot-widget-${apk.versionName}.apk`;
+  const name = `orca-activity-deck-${apk.versionName}.apk`;
   const signed = join(staging, name);
   const unsigned = join(builds, apk.outputFile);
   execFileSync(join(buildTools, 'zipalign'), ['-c', '-P', '16', '4', unsigned], { stdio: 'inherit' });

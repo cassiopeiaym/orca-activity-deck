@@ -73,7 +73,7 @@ jobs:
             Set-Content -Encoding ASCII -Path release/SHA256SUMS.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: orca-bot-widget-windows-${{ matrix.arch }}
+          name: orca-activity-deck-windows-${{ matrix.arch }}
           path: |
             release/*-windows-*-setup.exe
             release/SHA256SUMS.txt

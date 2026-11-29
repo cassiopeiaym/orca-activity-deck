@@ -109,12 +109,12 @@ jobs:
       - name: Prepare APK and checksum
         run: |
           mkdir -p release/android
-          cp apps/android/app/build/outputs/apk/debug/app-debug.apk release/android/orca-bot-widget-0.4.5-launchpad-debug.apk
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk release/android/orca-activity-deck-0.4.6-launchpad-debug.apk
           cd release/android
-          sha256sum orca-bot-widget-0.4.5-launchpad-debug.apk > SHA256SUMS.txt
+          sha256sum orca-activity-deck-0.4.6-launchpad-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: orca-bot-widget-android-debug
+          name: orca-activity-deck-android-debug
           path: release/android/
           if-no-files-found: error
           retention-days: 14
