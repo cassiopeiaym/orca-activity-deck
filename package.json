@@ -1,6 +1,6 @@
 {
   "name": "orca-activity-deck",
-  "description": "Orca Activity Deck companion apps for viewing and managing Orca Bot Items.",
+  "description": "Orca Activity Deck for reviewing Orca Bot Items, following handoffs, and responding across devices.",
   "version": "0.1.5",
   "private": true,
   "workspaces": [

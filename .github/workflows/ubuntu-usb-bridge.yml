@@ -53,7 +53,11 @@ jobs:
       - name: Install and exercise the command line and desktop controls
         run: |
           set -euo pipefail
-          deb="$PWD/release/ubuntu-usb-bridge/orca-activity-deck-usb-bridge_0.1.1_${{ matrix.arch }}.deb"
+          shopt -s nullglob
+          debs=("$PWD"/release/ubuntu-usb-bridge/orca-activity-deck-usb-bridge_*_${{ matrix.arch }}.deb)
+          test "${#debs[@]}" -eq 1
+          deb="${debs[0]}"
+          test "$(dpkg-deb -f "$deb" Package)" = orca-usb-bridge
           sudo apt-get update
           sudo apt-get install -y python3-gi gir1.2-gtk-3.0 xvfb xauth "$deb"
           sudo loginctl enable-linger "$(id -un)"
