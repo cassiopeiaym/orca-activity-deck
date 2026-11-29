@@ -108,10 +108,15 @@ jobs:
           grep -F 'OK (6 tests)' "$RUNNER_TEMP/android-test.log"
       - name: Prepare APK and checksum
         run: |
+          set -euo pipefail
+          build=apps/android/app/build/outputs/apk/debug
+          version=$(node -p "require('./$build/output-metadata.json').elements[0].versionName")
+          [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          name="orca-activity-deck-$version-debug.apk"
           mkdir -p release/android
-          cp apps/android/app/build/outputs/apk/debug/app-debug.apk release/android/orca-bot-widget-0.4.6-launchpad-debug.apk
+          cp "$build/app-debug.apk" "release/android/$name"
           cd release/android
-          sha256sum orca-bot-widget-0.4.6-launchpad-debug.apk > SHA256SUMS.txt
+          sha256sum "$name" > SHA256SUMS.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: orca-activity-deck-android-debug
