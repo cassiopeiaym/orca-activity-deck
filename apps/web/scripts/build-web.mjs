@@ -28,19 +28,21 @@ if (!desktopHtml.includes(headerActionsTarget)) {
 
 const authPanelMarkup = `
     <section id="web-auth-panel" hidden aria-labelledby="web-auth-title">
-      <h2 id="web-auth-title">Orca Activity Deck 로그인</h2>
-      <p id="web-auth-mode" class="hint">Orca Activity Deck 서버 계정을 입력해 주세요.</p>
+      <h2 id="web-auth-title" data-i18n="web.loginTitle">Orca Activity Deck Sign In</h2>
+      <p id="web-auth-mode" class="hint">Sign in with your Orca Activity Deck account.</p>
+      <div class="segmented" role="group" aria-label="Language">
+        <button type="button" class="seg-btn" data-web-lang="en" aria-pressed="true">English</button>
+        <button type="button" class="seg-btn" data-web-lang="ko" aria-pressed="false">한국어</button>
+      </div>
       <form id="web-login-form">
-        <label for="web-username">아이디</label>
+        <label for="web-username" data-i18n="web.username">Username</label>
         <input id="web-username" name="username" type="text" required autocomplete="username" maxlength="64" />
-        <label for="web-password">비밀번호</label>
+        <label for="web-password" data-i18n="web.password">Password</label>
         <input id="web-password" name="password" type="password" required autocomplete="current-password" maxlength="256" />
-        <button id="web-login-submit" class="primary" type="submit">로그인</button>
+        <button id="web-login-submit" class="primary" type="submit" data-i18n="web.signIn">Sign In</button>
         <p id="web-login-feedback" class="hint" role="alert" aria-live="polite"></p>
       </form>
-      <div class="web-auth-guide hint">
-        <strong>브라우저 연결 안내:</strong> <code>https://서버IP:포트</code>로 접속해 로그인하면 서버가 보유한 Orca 연결을 통해 권한에 맞는 조회·응답·상태 변경을 수행합니다. 자체 서명 인증서는 클라이언트 기기에서 신뢰 등록이 필요합니다.
-      </div>
+      <p class="web-auth-guide hint" data-i18n="web.guide">Connect over HTTPS to use the server’s Orca connection.</p>
     </section>
     <main hidden>`;
 
@@ -48,7 +50,7 @@ const webHtml = desktopHtml
   .replace(cspTarget, webCsp)
   .replace(
     headerActionsTarget,
-    `${headerActionsTarget}\n        <div id="web-user-bar" hidden><span id="web-user-label"></span><button id="web-logout" type="button">로그아웃</button></div>`
+    `${headerActionsTarget}\n        <div id="web-user-bar" hidden><span id="web-user-label"><span id="web-user-name"></span> · <span id="web-user-role"></span></span><button id="web-logout" type="button" data-i18n="web.signOut">Sign Out</button></div>`
   )
   .replace('<main>', authPanelMarkup)
   .replace('id="desktop-guide-note"', 'id="desktop-guide-note" hidden')

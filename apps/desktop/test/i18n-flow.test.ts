@@ -5,6 +5,11 @@ import { RemoteOrcaAdapter } from '../../../packages/orca-adapter/src/index.ts';
 import { readBotSessions, readItem } from '../../../packages/orca-adapter/src/response.ts';
 import { getLocale, setLocale, statusText, t } from '../src/i18n.ts';
 
+test('a profile without a saved language starts in English', () => {
+  assert.equal(getLocale(), 'en');
+  assert.equal(t('action.settings'), 'Settings');
+});
+
 test('i18n switches between Korean and English and interpolates variables', () => {
   const original = getLocale();
   try {

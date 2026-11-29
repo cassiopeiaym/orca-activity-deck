@@ -250,13 +250,50 @@ h4 {
   border-color: rgba(0, 229, 255, 0.4);
 }
 
-.header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
+.command-menu {
+  position: relative;
+  flex: none;
+  -webkit-app-region: no-drag;
 }
+.command-menu > summary {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-primary);
+  border: 1px solid var(--border-mid);
+  border-radius: 4px;
+  background: var(--bg-surface);
+}
+.command-menu > summary::-webkit-details-marker { display: none; }
+.command-menu > summary span {
+  width: 16px;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 -5px currentColor, 0 5px currentColor;
+}
+.command-menu[open] > summary,
+.command-menu > summary:hover {
+  background: var(--bg-elevated);
+}
+.header-actions {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 8px);
+  display: grid;
+  gap: 4px;
+  inline-size: max-content;
+  min-inline-size: min(200px, calc(100vw - 24px));
+  max-inline-size: calc(100vw - 24px);
+  padding: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-mid);
+  border-radius: 12px;
+  box-shadow: 0 10px 28px #0009;
+}
+.header-actions > button { text-align: start; }
 
 /* ── Buttons & Inputs ─────────────────────────────────────────────────────────── */
 button {

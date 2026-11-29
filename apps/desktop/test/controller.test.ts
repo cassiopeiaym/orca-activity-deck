@@ -178,5 +178,5 @@ test('a confirmed remote choice displays a server confirmation', async () => {
   const controller = new Controller(adapter);
   await controller.select('bot-a', 'a-42');
   await controller.answer('now');
-  assert.match(controller.state.notice, /Orca 응답 확인/);
+  assert.match(controller.state.notice, /Orca reply confirmed/);
 });

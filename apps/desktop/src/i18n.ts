@@ -2,7 +2,8 @@ import type { Status } from '../../../packages/core/src/index.ts';
 
 export type Locale = 'ko' | 'en';
 
-const STORAGE_KEY = 'orca.widget.lang';
+export const localeStorageKey = 'orca.widget.lang';
+export const defaultLocale: Locale = 'en';
 
 export const translations = {
   ko: {
@@ -149,7 +150,39 @@ export const translations = {
     'web.password': '비밀번호',
     'web.signIn': '로그인',
     'web.signingIn': '로그인 중…',
-    'web.signOut': '로그아웃'
+    'web.signOut': '로그아웃',
+    'action.menu': "메뉴",
+    'action.usbBridge': "USB 브리지",
+    'hint.androidRemote': "연결한 Orca의 Bot과 Items를 조회합니다(원격 읽기 전용).",
+    'hint.webOwner': "Orca 소유자 연결을 통해 조회·응답·상태 변경을 수행합니다.",
+    'hint.webReadOnly': "현재 브라우저 세션에서는 조회만 가능합니다.",
+    'guide.network': "서버와 이 기기를 같은 Tailscale 또는 사설망에 연결하세요. 서버의 IP 확인 명령",
+    'guide.pair': "Orca Settings → Remote Orca Servers에서 런타임 페어링 링크를 발급하세요. 원격 연결에는 공개키와 일회용 티켓이 필요합니다. Linux에서는 아래 명령을 실행하세요.",
+    'guide.otherCli': "macOS·Windows Orca CLI 명령",
+    'guide.connect': "메뉴의 원격 Orca 열기에서 런타임 페어링 링크를 붙여 넣고 서버 연결을 누르세요. 링크의 주소가 이 기기에서 접속할 수 없는 주소라면 서버 주소 덮어쓰기에 Tailscale IP와 포트를 입력하세요.",
+    'guide.reconnect': "저장된 연결은 앱을 다시 열 때 복원됩니다. 다른 서버를 연결하려면 메뉴에서 연결 해제를 누르세요. 연결 진단 명령",
+    'guide.desktop': "데스크톱 원격 연결은 조회·선택형 응답·상태 변경을 지원합니다. 설치 앱과 개발용 앱은 별도 프로필을 사용합니다. macOS와 Linux의 로컬 Orca 조회 모드",
+    'guide.android': "Android 원격 모드는 Tailscale 또는 사설 IPv4에서 조회를 지원합니다. Android Keystore가 자격 증명을 보호합니다. 케이블 연결은 메뉴의 USB 브리지를 열고 호스트에서 아래 두 명령을 실행하세요.",
+    'guide.web': "웹 서버가 Orca 연결을 중계하고 ORCA_WEB_PAIRING_FILE로 저장합니다. owner 계정은 연결을 관리하고 서버 쓰기를 허용한 경우 응답과 상태를 변경할 수 있습니다. viewer 계정은 조회 전용입니다.",
+    'usb.port': "USB 브리지 포트 (호스트 127.0.0.1)",
+    'usb.token': "브리지 토큰 (선택 · 설정한 경우만)",
+    'usb.tokenPlaceholder': "비워두면 토큰 없이 연결",
+    'usb.connect': "USB 브리지 연결",
+    'web.guide': "브라우저에서 HTTPS로 접속하면 서버가 보유한 Orca 연결을 사용합니다. 자체 서명 인증서를 사용하는 경우 기기에서 인증서를 신뢰하도록 설정하세요.",
+    'web.owner': "소유자",
+    'web.viewer': "읽기 전용",
+    'web.modeDemo': "데모 서버에 로그인합니다.",
+    'web.modeLive': "로컬 Orca 읽기 전용 서버에 로그인합니다.",
+    'web.modeRemote': "원격 Orca 중계 서버에 로그인합니다.",
+    'web.loginError': "로그인에 실패했습니다.",
+    'web.statusError': "서버 상태를 확인할 수 없습니다.",
+    'web.requestError': "요청에 실패했습니다 ({status}).",
+    'notice.partial': "일부 Bot 조회 실패 · {error}",
+    'notice.readbackFailed': "결과 확인 실패 · unknown · {error}",
+    'notice.unknown': "요청 결과 unknown · 최신 항목을 다시 확인했습니다. 자동 재시도하지 않습니다.",
+    'notice.demoConfirmed': "데모 변경 확인 · 최신 항목을 읽었습니다.",
+    'notice.statusConfirmed': "Orca 상태 변경 확인 · 최신 항목을 읽었습니다.",
+    'notice.replyConfirmed': "Orca 응답 확인 · 최신 항목을 읽었습니다."
   },
   en: {
     'view.deck': 'Deck',
@@ -295,39 +328,72 @@ export const translations = {
     'web.password': 'Password',
     'web.signIn': 'Sign In',
     'web.signingIn': 'Signing in…',
-    'web.signOut': 'Sign Out'
+    'web.signOut': 'Sign Out',
+    'action.menu': "Menu",
+    'action.usbBridge': "USB Bridge",
+    'hint.androidRemote': "Read Bots and Items from the connected Orca server.",
+    'hint.webOwner': "Read, reply, and change Item status through the Orca owner connection.",
+    'hint.webReadOnly': "This browser session is read-only.",
+    'guide.network': "Connect this device and the server to the same Tailscale or private network. To find the server IP, run",
+    'guide.pair': "Issue a runtime pairing link in Orca Settings → Remote Orca Servers. Remote connections require a public key and a one-time ticket. On Linux, run",
+    'guide.otherCli': "For the Orca CLI on macOS or Windows, use",
+    'guide.connect': "Open Remote Orca from the menu, paste the runtime pairing link, and select Connect Server. If the link points to an unreachable address, enter the Tailscale IP and port in the server address override.",
+    'guide.reconnect': "Saved connections restore when you reopen the app. To switch servers, disconnect from the menu first. To diagnose a connection, run",
+    'guide.desktop': "Desktop remote mode supports reads, choice replies, and status changes. Installed and development apps use separate profiles. To read local Orca on macOS or Linux, set",
+    'guide.android': "Android remote mode reads over Tailscale or private IPv4. Android Keystore protects credentials. For a cable connection, open USB Bridge in the menu and run both commands on the host.",
+    'guide.web': "The web server relays Orca and stores its connection with ORCA_WEB_PAIRING_FILE. Owners manage the connection and can reply or change status when server writes are enabled. Viewers can read Items.",
+    'usb.port': "USB bridge port (host 127.0.0.1)",
+    'usb.token': "Bridge token (optional)",
+    'usb.tokenPlaceholder': "Leave blank to connect without a token",
+    'usb.connect': "Connect USB Bridge",
+    'web.guide': "Connect over HTTPS to use the server’s Orca connection. If you use a self-signed certificate, configure the client device to trust it.",
+    'web.owner': "Owner",
+    'web.viewer': "Read-only",
+    'web.modeDemo': "Sign in to the demo server.",
+    'web.modeLive': "Sign in to the read-only local Orca server.",
+    'web.modeRemote': "Sign in to the remote Orca relay.",
+    'web.loginError': "Sign-in failed.",
+    'web.statusError': "Unable to check the server status.",
+    'web.requestError': "Request failed ({status}).",
+    'notice.partial': "Some Bots could not be loaded · {error}",
+    'notice.readbackFailed': "Could not verify the result · unknown · {error}",
+    'notice.unknown': "Request result unknown. The latest Item was read again. No retry was sent.",
+    'notice.demoConfirmed': "Demo change confirmed. Read the latest Item.",
+    'notice.statusConfirmed': "Orca status change confirmed. Read the latest Item.",
+    'notice.replyConfirmed': "Orca reply confirmed. Read the latest Item."
   }
 } as const;
 
 export type TranslationKey = keyof typeof translations.ko;
 
-let currentLocale: Locale = readStoredLocale();
+let currentLocale: Locale = readStoredLocale() ?? defaultLocale;
 
-function readStoredLocale(): Locale {
+export function parseLocale(value: unknown): Locale | undefined {
+  return value === 'en' || value === 'ko' ? value : undefined;
+}
+
+export function readStoredLocale(): Locale | undefined {
   try {
-    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-    if (saved === 'en' || saved === 'ko') return saved;
+    return parseLocale(localStorage.getItem(localeStorageKey));
   } catch {
-    // Ignore storage access restrictions in sandboxed/private contexts.
+    return undefined;
   }
-  return 'ko';
+}
+
+export function persistLocale(locale: Locale): void {
+  try {
+    localStorage.setItem(localeStorageKey, locale);
+  } catch {
+    // The selected language still applies in this window when storage is unavailable.
+  }
 }
 
 export function getLocale(): Locale {
   return currentLocale;
 }
 
-export function setLocale(locale: Locale): Locale {
-  currentLocale = locale === 'en' ? 'en' : 'ko';
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, currentLocale);
-  } catch {
-    // Ignore storage failures.
-  }
-  if (typeof document !== 'undefined') {
-    document.documentElement.lang = currentLocale;
-  }
-  return currentLocale;
+export function setLocale(locale: Locale): void {
+  currentLocale = locale;
 }
 
 export function t(key: TranslationKey, vars?: Record<string, string | number>, locale: Locale = currentLocale): string {
@@ -362,6 +428,10 @@ export function applyStaticTranslations(root: ParentNode = document, locale: Loc
     if (key && key in translations[locale]) {
       node.textContent = t(key, undefined, locale);
     }
+  });
+  root.querySelectorAll<HTMLElement>('[data-i18n-label]').forEach(node => {
+    const key = node.dataset.i18nLabel as TranslationKey | undefined;
+    if (key && key in translations[locale]) node.setAttribute('aria-label', t(key, undefined, locale));
   });
   root.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]').forEach(node => {
     const key = node.dataset.i18nPlaceholder as TranslationKey | undefined;

@@ -5,8 +5,13 @@ import type { Bot, HandoffLink, ItemPort, Item, Status } from '../../../packages
 import type { RemoteStatus } from './remote-session.ts';
 import {
   applyStaticTranslations,
+  defaultLocale,
   formatLocaleTime,
   getLocale,
+  localeStorageKey,
+  parseLocale,
+  persistLocale,
+  readStoredLocale,
   setLocale,
   statusText,
   t,
@@ -16,6 +21,7 @@ import {
 declare global {
   interface Window {
     orcaDemo: ItemPort;
+    orcaLanguage?: { load(): Promise<Locale | undefined>; save(locale: Locale): Promise<void> };
     orcaConnection: {
       mode: 'demo' | 'remote' | 'live' | 'usb';
       toggleMode(): Promise<void>;
@@ -23,6 +29,7 @@ declare global {
       pair?(code: string, endpointOverride?: string): Promise<RemoteStatus>;
       connectUsb?(port: string, token: string): Promise<RemoteStatus>;
       disconnect?(): Promise<void>;
+      readOnly?: boolean;
     };
   }
 }
@@ -60,6 +67,8 @@ let disconnecting = false;
 const settingsPanel = el('settings-panel');
 const settingsOpenBtn = el('settings-open') as HTMLButtonElement;
 const settingsCloseBtn = el('settings-close') as HTMLButtonElement;
+const commandMenu = el('command-menu') as HTMLDetailsElement;
+const menuToggle = el('command-menu-toggle');
 const onboardingBanner = el('onboarding-banner');
 const onboardingDemoBtn = el('onboarding-demo-btn') as HTMLButtonElement;
 const workspaceShell = el('workspace-shell');
@@ -154,9 +163,12 @@ function syncModeChrome(): void {
       stateLabel.textContent = t(usb ? 'state.usbWaiting' : 'state.remoteWaiting');
       desc.textContent = t(usb ? 'desc.usbWaiting' : waitsForOwner ? 'desc.viewerWaiting' : 'desc.remoteWaiting');
     }
-    hint.textContent = t(usb ? 'hint.usb' : waitsForOwner ? 'hint.viewer' : 'hint.remote');
+    hint.textContent = t(usb ? 'hint.usb' : waitsForOwner ? 'hint.viewer'
+      : connection.readOnly ? (usbModeSwitch ? 'hint.androidRemote' : 'hint.webReadOnly')
+      : window.location.protocol === 'file:' ? 'hint.remote' : 'hint.webOwner');
     if (activeConnection && !activeConnection.remembered) hint.textContent += t('hint.ephemeral');
   }
+  if (usbModeSwitch) usbModeSwitch.textContent = t(mode === 'usb' ? 'action.openRemote' : 'action.usbBridge');
 
   if (settingsPanel.dataset.presentation === 'onboarding') {
     el('settings-eyebrow').textContent = waitsForOwner ? 'ORCA WEB' : t('onboarding.eyebrow');
@@ -173,6 +185,7 @@ function applyLanguage(locale: Locale): void {
   document.querySelectorAll<HTMLButtonElement>('[data-set-lang]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(btn.dataset.setLang === locale));
   });
+  handoffsOnlyBtn.textContent = t(handoffsOnly ? 'action.allFlows' : 'action.handoffsOnly');
   syncModeChrome();
   renderedDetail = undefined;
   render(controller.state);
@@ -249,6 +262,11 @@ function openSettingsModal(tab: 'connection' | 'display' | 'diagnostics' = 'conn
   selectSettingsTab(tab);
 }
 
+function closeSettingsModal(): void {
+  settingsPanel.hidden = true;
+  menuToggle.focus();
+}
+
 function closeDetailModal(restoreFocus: boolean): void {
   detailPanel.close();
   delete detailPanel.dataset.status;
@@ -278,20 +296,37 @@ detailPanel.addEventListener('click', event => {
   if (event.target === detailPanel) closeDetailModal(true);
 });
 
-settingsOpenBtn.addEventListener('click', () => openSettingsModal('connection'));
+settingsOpenBtn.addEventListener('click', () => {
+  openSettingsModal('connection');
+  el('tab-btn-connection').focus();
+});
 settingsCloseBtn.addEventListener('click', () => {
-  if (connected || !requiresConnection) settingsPanel.hidden = true;
+  if (connected || !requiresConnection) closeSettingsModal();
 });
 settingsPanel.addEventListener('click', event => {
   if (event.target === settingsPanel && (connected || !requiresConnection)) {
-    settingsPanel.hidden = true;
+    closeSettingsModal();
   }
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || detailPanel.open) return;
-  if (!settingsPanel.hidden && (connected || !requiresConnection)) {
-    settingsPanel.hidden = true;
+  if (commandMenu.open) {
+    commandMenu.open = false;
+    menuToggle.focus();
+    return;
   }
+  if (!settingsPanel.hidden && (connected || !requiresConnection)) {
+    closeSettingsModal();
+  }
+});
+commandMenu.addEventListener('click', event => {
+  const button = event.target instanceof Element ? event.target.closest('button') : null;
+  if (!button) return;
+  commandMenu.open = false;
+  if (button !== settingsOpenBtn) menuToggle.focus();
+});
+document.addEventListener('click', event => {
+  if (event.target instanceof Node && !commandMenu.contains(event.target)) commandMenu.open = false;
 });
 document.querySelectorAll<HTMLButtonElement>('.settings-tab').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -301,10 +336,15 @@ document.querySelectorAll<HTMLButtonElement>('.settings-tab').forEach(btn => {
 });
 onboardingDemoBtn.addEventListener('click', () => modeSwitch.click());
 
+let languageChosen = false;
 document.querySelectorAll<HTMLButtonElement>('[data-set-lang]').forEach(btn => {
   btn.addEventListener('click', () => {
-    const next = btn.dataset.setLang === 'en' ? 'en' : 'ko';
+    const next = parseLocale(btn.dataset.setLang);
+    if (!next) return;
+    languageChosen = true;
     applyLanguage(next);
+    persistLocale(next);
+    void window.orcaLanguage?.save(next).catch(console.error);
   });
 });
 
@@ -962,9 +1002,26 @@ el('refresh').addEventListener('click', () => {
   }
 });
 
-applyLanguage(getLocale());
-setActiveView(activeView);
-if (connected) void controller.refresh();
+async function initialize(): Promise<void> {
+  const nativeLanguage = window.orcaLanguage;
+  const nativeLocale = await nativeLanguage?.load().catch(error => {
+    console.error(error);
+    return undefined;
+  });
+  const browserLocale = readStoredLocale();
+  if (!languageChosen) {
+    applyLanguage(nativeLocale ?? browserLocale ?? defaultLocale);
+    if (!nativeLocale && browserLocale) void nativeLanguage?.save(browserLocale).catch(console.error);
+  }
+  setActiveView(activeView);
+  if (connected) void controller.refresh();
+}
+void initialize();
+if (!window.orcaLanguage) {
+  window.addEventListener('storage', event => {
+    if (event.key === localeStorageKey || event.key === null) applyLanguage(readStoredLocale() ?? defaultLocale);
+  });
+}
 setInterval(() => {
   if (document.hidden) return;
   if (checkViewerConnection) void checkViewerConnection();

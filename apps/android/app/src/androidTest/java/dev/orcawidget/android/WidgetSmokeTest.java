@@ -27,7 +27,7 @@ public final class WidgetSmokeTest {
     public void filtersAndAnswersDemoItem() throws InterruptedException {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6");
-            evaluate(app, "document.getElementById('settings-open').click();");
+            evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();");
             waitFor(app, "!document.getElementById('settings-panel').hidden");
             evaluate(app, "document.querySelector('#connection-guide summary').click();");
             waitFor(app, """
@@ -48,7 +48,7 @@ public final class WidgetSmokeTest {
             evaluate(app, "document.querySelector('[data-quick-status=needs_you]').click();");
             waitFor(app, """
                     document.querySelectorAll('.item-row').length === 1 &&
-                    document.getElementById('count').textContent === '표시 1개' &&
+                    document.getElementById('count').textContent === 'Showing 1 items' &&
                     document.getElementById('kpi-total').textContent === '3' &&
                     document.getElementById('kpi-progress').textContent === '2'
                     """);
@@ -59,10 +59,10 @@ public final class WidgetSmokeTest {
                     document.querySelector('#detail form button[type=submit]').click();
                     """);
             waitFor(app, """
-                    document.getElementById('notice').textContent.includes('데모 변경 확인') &&
-                    document.getElementById('detail').textContent.includes('진행 중') &&
+                    document.getElementById('notice').textContent.includes('Demo change confirmed') &&
+                    document.getElementById('detail').textContent.includes('In progress') &&
                     document.querySelectorAll('.item-row').length === 0 &&
-                    document.getElementById('count').textContent === '표시 0개' &&
+                    document.getElementById('count').textContent === 'Showing 0 items' &&
                     document.getElementById('kpi-total').textContent === '3' &&
                     document.getElementById('kpi-progress').textContent === '3'
                     """);
@@ -122,7 +122,7 @@ public final class WidgetSmokeTest {
     public void remoteModeRejectsInvalidLinkAndPublicEndpoint() throws InterruptedException {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "!!window.OrcaAndroidTransport && !document.getElementById('mode-switch').hidden");
-            evaluate(app, "document.getElementById('mode-switch').click();");
+            evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('mode-switch').click();");
             waitFor(app, "location.search === '?mode=remote' && !document.getElementById('remote-connect').hidden");
             evaluate(app, """
                     document.getElementById('pair-code').value = 'invalid';
@@ -138,6 +138,45 @@ public final class WidgetSmokeTest {
                     }));
                     """);
             waitFor(app, "window.bridgeVerdict === 'failed'");
+        }
+    }
+
+    @Test
+    public void keepsSelectedLanguageAcrossTabsModesAndActivityRestart() throws InterruptedException {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(app, "document.querySelectorAll('.item-row').length === 6");
+            evaluate(app, """
+                    document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();
+                    document.getElementById('tab-btn-display').click();
+                    document.getElementById('lang-ko-btn').click();
+                    document.getElementById('tab-btn-connection').click();
+                    """);
+            waitFor(app, """
+                    document.documentElement.lang === 'ko' &&
+                    document.getElementById('settings-title').textContent === '연결 및 환경 설정'
+                    """);
+            evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('mode-switch').click();");
+            waitFor(app, "location.search === '?mode=remote' && document.documentElement.lang === 'ko'");
+            openUsbMode(app);
+            waitFor(app, "document.documentElement.lang === 'ko'");
+            app.recreate();
+            waitFor(app, "document.querySelectorAll('.item-row').length === 6 && document.documentElement.lang === 'ko'");
+            evaluate(app, """
+                    document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();
+                    document.getElementById('tab-btn-display').click();
+                    document.getElementById('lang-en-btn').click();
+                    document.getElementById('settings-close').click();
+                    document.getElementById('view-flow-btn').click();
+                    """);
+            waitFor(app, """
+                    document.documentElement.lang === 'en' &&
+                    !document.getElementById('flow-view').hidden &&
+                    document.getElementById('refresh').textContent === 'Refresh'
+                    """);
+            evaluate(app, "document.getElementById('view-deck-btn').click();");
+        }
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(app, "document.querySelectorAll('.item-row').length === 6 && document.documentElement.lang === 'en'");
         }
     }
 
@@ -199,7 +238,7 @@ public final class WidgetSmokeTest {
 
     private static void openUsbMode(ActivityScenario<MainActivity> app) throws InterruptedException {
         waitFor(app, "!!window.OrcaAndroidTransport && !document.getElementById('usb-mode-switch').hidden");
-        evaluate(app, "document.getElementById('usb-mode-switch').click();");
+        evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('usb-mode-switch').click();");
         waitFor(app, """
                 location.search === '?mode=usb' &&
                 !document.getElementById('usb-connect').hidden &&

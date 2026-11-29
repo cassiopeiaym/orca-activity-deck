@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { itemKey, orderedItems, validateWaitingNote } from '../../../packages/core/src/index.ts';
 import type { ItemPort, Item, Bot, Status, MutationResult } from '../../../packages/core/src/index.ts';
 export type Filter = { botId?: string; status?: Status };
@@ -70,7 +71,7 @@ export class Controller {
       this.applyStatusFilter();
       this.state.refreshedAt = new Date().toISOString();
       this.state.partial = errors.length > 0 || results.some(x => x.status === 'fulfilled' && x.value.limited);
-      this.state.error = errors.length ? `일부 Bot 조회 실패: ${errors.join('; ')}` : '';
+      this.state.error = errors.length ? t('notice.partial', { error: errors.join('; ') }) : '';
     } catch (e) {
       if (ticket === this.generation) this.state.error = String(e);
     } finally {
@@ -124,11 +125,11 @@ export class Controller {
           result = { kind: 'unknown', requestId: result.requestId };
         }
       }
-      catch (e) { unresolved = true; this.state.notice = `결과 확인 실패 · unknown: ${String(e)}`; return { kind: 'unknown', requestId: result.requestId }; }
-      const success = snapshot.demo ? '데모 변경 확인' : nextStatus ? 'Orca 상태 변경 확인' : 'Orca 응답 확인';
+      catch (e) { unresolved = true; this.state.notice = t('notice.readbackFailed', { error: String(e) }); return { kind: 'unknown', requestId: result.requestId }; }
+      const success = snapshot.demo ? 'notice.demoConfirmed' : nextStatus ? 'notice.statusConfirmed' : 'notice.replyConfirmed';
       this.state.notice = result.kind === 'unknown'
-        ? '요청 결과 unknown · 최신 항목을 다시 확인했습니다. 자동 재시도하지 않습니다.'
-        : `${success} · 최신 항목을 읽었습니다.`;
+        ? t('notice.unknown')
+        : t(success);
       await this.refresh();
       return result;
     } catch (e) {

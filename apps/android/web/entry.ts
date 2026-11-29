@@ -122,6 +122,7 @@ window.orcaDemo = {
 };
 window.orcaConnection = {
   mode: usbMode ? 'usb' : remoteMode ? 'remote' : 'demo',
+  readOnly: remoteMode,
   toggleMode: async () => {
     if (!bridge) return;
     const nextPage = new URL(location.href);
@@ -168,7 +169,6 @@ void import('../../desktop/src/renderer.ts').then(() => {
   if (bridge) {
     if (switchMode) switchMode.hidden = false;
     if (usbSwitch) {
-      usbSwitch.textContent = usbMode ? '원격 Orca 열기' : 'USB 브리지';
       usbSwitch.addEventListener('click', () => {
         const nextPage = new URL(location.href);
         nextPage.search = usbMode ? '?mode=remote' : '?mode=usb';
@@ -178,6 +178,4 @@ void import('../../desktop/src/renderer.ts').then(() => {
     }
   }
 
-  const hint = document.getElementById('mode-hint');
-  if (hint && remoteMode) hint.textContent = '연결한 Orca의 Bot과 Items를 조회합니다(원격 읽기 전용).';
 });

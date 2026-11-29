@@ -11,24 +11,24 @@ const [html, sharedStyle, mobileStyle] = await Promise.all([
   readFile(url('../../desktop/src/style.css'), 'utf8'),
   readFile(url('../web/style.css'), 'utf8')
 ]);
-const modeSwitchBtn = '<button id="mode-switch" type="button" class="btn-ghost">원격 Orca 열기</button>';
+const modeSwitchBtn = '<button id="mode-switch" type="button" class="btn-ghost">Open Remote Orca</button>';
 const remoteFormEnd = '</form>';
 if (!html.includes(modeSwitchBtn)) throw new Error('The shared mode switch is missing.');
 const usbFormMarkup = `</form>
         <form id="usb-connect" class="connect-form" hidden>
-          <label for="usb-port">USB 브리지 포트 (호스트 127.0.0.1)</label>
+          <label for="usb-port" data-i18n="usb.port">USB bridge port (host 127.0.0.1)</label>
           <input id="usb-port" type="number" min="1024" max="65535" value="18765" required />
-          <label for="usb-token">브리지 토큰 (선택 · 설정한 경우만)</label>
-          <input id="usb-token" type="password" maxlength="256" autocomplete="off" spellcheck="false" placeholder="비워두면 토큰 없이 연결" />
+          <label for="usb-token" data-i18n="usb.token">Bridge token (optional)</label>
+          <input id="usb-token" type="password" maxlength="256" autocomplete="off" spellcheck="false" data-i18n-placeholder="usb.tokenPlaceholder" placeholder="Leave blank to connect without a token" />
           <div class="connect-actions">
-            <button id="usb-submit" type="submit" class="primary">USB 브리지 연결</button>
+            <button id="usb-submit" type="submit" class="primary" data-i18n="usb.connect">Connect USB Bridge</button>
           </div>
           <p id="usb-feedback" class="hint" role="status" aria-live="polite"></p>
         </form>`;
 const mobileHtml = html
   .replace('id="desktop-guide-note"', 'id="desktop-guide-note" hidden')
   .replace('id="android-guide-note" hidden', 'id="android-guide-note"')
-  .replace(modeSwitchBtn, `${modeSwitchBtn.replace('type="button"', 'type="button" hidden')}\n        <button id="usb-mode-switch" type="button" class="btn-ghost" hidden>USB 브리지</button>`)
+  .replace(modeSwitchBtn, `${modeSwitchBtn.replace('type="button"', 'type="button" hidden')}\n        <button id="usb-mode-switch" type="button" class="btn-ghost" hidden>USB Bridge</button>`)
   .replace(remoteFormEnd, usbFormMarkup);
 
 await Promise.all([

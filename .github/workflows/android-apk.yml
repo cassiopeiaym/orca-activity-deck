@@ -105,7 +105,7 @@ jobs:
           adb shell am instrument -w -e usbTestToken "$usb_test_token" \
             dev.orcawidget.android.test/androidx.test.runner.AndroidJUnitRunner \
             | tee "$RUNNER_TEMP/android-test.log"
-          grep -F 'OK (6 tests)' "$RUNNER_TEMP/android-test.log"
+          grep -F 'OK (7 tests)' "$RUNNER_TEMP/android-test.log"
       - name: Prepare APK and checksum
         run: |
           set -euo pipefail

@@ -1,11 +1,13 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron';
-import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DemoAdapter, type ItemPort } from '../../../packages/core/src/index.ts';
 import { OrcaReadAdapter } from '../../../packages/orca-adapter/src/index.ts';
 import { pairingPath, RemoteSession } from './remote-session.ts';
 import { validateChoice, validateList, validateRef, validateStatus } from './validation.ts';
+import { parseLocale } from './i18n.ts';
 
 const productName = 'Orca Activity Deck';
 if (app.isPackaged) {
@@ -29,11 +31,37 @@ const getAdapter = (): ItemPort => remote ? remote.adapter : localAdapter;
 const file = path.join(__dirname, 'index.html');
 const trustedURL = pathToFileURL(file).href;
 let window: BrowserWindow | null = null;
+const localePath = path.join(app.getPath('userData'), 'language');
+function savedLocale() {
+  try {
+    return parseLocale(readFileSync(localePath, 'utf8').trim());
+  } catch {
+    return undefined;
+  }
+}
 function authorized(event: Electron.IpcMainInvokeEvent): void {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw Error('Unauthorized IPC sender');
 }
 function registerIpc(): void {
   let restoring: Promise<void> | undefined;
+  ipcMain.handle('app:get-locale', (event, ...args: unknown[]) => {
+    authorized(event);
+    if (args.length) throw Error('Invalid request shape');
+    return savedLocale();
+  });
+  ipcMain.handle('app:set-locale', (event, ...args: unknown[]) => {
+    authorized(event);
+    const locale = parseLocale(args[0]);
+    if (args.length !== 1 || !locale) throw Error('Unsupported language preference');
+    mkdirSync(path.dirname(localePath), { recursive: true });
+    const temporary = `${localePath}.${randomUUID()}`;
+    try {
+      writeFileSync(temporary, locale, { encoding: 'utf8', flag: 'wx' });
+      renameSync(temporary, localePath);
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  });
   ipcMain.handle('app:toggle-mode', (event, ...args: unknown[]) => {
     authorized(event);
     if (args.length) throw Error('Invalid request shape');
@@ -76,7 +104,7 @@ async function createWindow(): Promise<void> {
     backgroundColor: '#06080d',
     autoHideMenuBar: true,
     ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 15 } } : {}),
-    title: `${productName} — ${mode === 'remote' ? '원격 Orca' : liveMode ? '로컬 Orca' : 'DEMO'}`,
+    title: productName,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: [`--orca-widget-mode=${mode}`],
@@ -125,8 +153,22 @@ async function createWindow(): Promise<void> {
       const result = await window.webContents.executeJavaScript(`(async () => {
         const wait = async test => { for (let i = 0; i < 60; i++) { if (test()) return; await new Promise(resolve => setTimeout(resolve, 100)); } throw Error('Timed out waiting for UI state'); };
         await wait(() => document.querySelectorAll('[data-item-key]').length === 6);
+        if (document.documentElement.lang !== 'en') throw Error('Fresh profile must start in English');
+        const menu = document.getElementById('command-menu');
+        const menuToggle = document.getElementById('command-menu-toggle');
+        if (menu.open || menu.contains(document.getElementById('view-deck-btn')) || menu.contains(document.getElementById('view-flow-btn'))) throw Error('Deck and Flow must stay outside the closed menu');
+        menuToggle.click();
+        if (!menu.open || document.getElementById('settings-open').getBoundingClientRect().height === 0) throw Error('Actions must appear in the menu');
         document.getElementById('settings-open').click();
         await wait(() => !document.getElementById('settings-panel').hidden);
+        if (menu.open) throw Error('Menu did not close on action');
+        document.getElementById('tab-btn-display').click();
+        document.getElementById('lang-ko-btn').click();
+        document.getElementById('tab-btn-diagnostics').click();
+        if (document.documentElement.lang !== 'ko' || document.getElementById('tab-btn-diagnostics').textContent !== '진단 · 명령') throw Error('Korean preference did not survive a tab switch');
+        document.getElementById('tab-btn-display').click();
+        document.getElementById('lang-en-btn').click();
+        document.getElementById('tab-btn-connection').click();
         const guide = document.getElementById('connection-guide');
         document.querySelector('#connection-guide summary').click();
         await wait(() => guide.open);
@@ -150,12 +192,13 @@ async function createWindow(): Promise<void> {
         document.querySelector('[data-item-key]').click();
         await wait(() => !!document.querySelector('input[name="choice"]'));
         document.querySelector('input[name="choice"]').click(); document.querySelector('#detail form button[type="submit"]').click();
-        await wait(() => document.getElementById('notice').textContent.includes('데모 변경 확인') && document.querySelectorAll('[data-item-key]').length === 0);
-        return { title: document.title, settingsBrand: document.getElementById('settings-eyebrow').textContent, badge: document.getElementById('demo-badge')?.textContent, guideReady, dialogFocused, focusRestored, initial, filtered, remaining: document.querySelectorAll('[data-item-key]').length, answered: document.getElementById('detail').textContent.includes('진행 중'), api: typeof window.orcaDemo?.listBots };
+        await wait(() => document.getElementById('notice').textContent.includes('Demo change confirmed') && document.querySelectorAll('[data-item-key]').length === 0);
+        return { title: document.title, settingsBrand: document.getElementById('settings-eyebrow').textContent, badge: document.getElementById('demo-badge')?.textContent, guideReady, dialogFocused, focusRestored, initial, filtered, remaining: document.querySelectorAll('[data-item-key]').length, answered: document.getElementById('detail').textContent.includes('In progress'), api: typeof window.orcaDemo?.listBots };
       })()`);
       if (app.getName() !== productName || !result.title.startsWith(productName) || result.settingsBrand !== productName) {
         throw Error('Installed application branding does not match the displayed product name');
       }
+      if (savedLocale() !== 'en') throw Error('Desktop language preference was not saved to the app profile');
       if (!result.badge?.includes('DEMO') || !result.guideReady || !result.dialogFocused || !result.focusRestored || result.initial !== 6 || result.filtered !== 3 || result.remaining !== 0 || !result.answered || result.api !== 'function') throw Error('Smoke assertion failed: ' + JSON.stringify(result));
       console.log('ELECTRON_SMOKE_OK', JSON.stringify(result));
       app.quit();

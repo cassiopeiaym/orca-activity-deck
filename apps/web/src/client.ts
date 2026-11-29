@@ -1,3 +1,14 @@
+import {
+  applyStaticTranslations,
+  defaultLocale,
+  getLocale,
+  localeStorageKey,
+  parseLocale,
+  persistLocale,
+  readStoredLocale,
+  setLocale,
+  t
+} from '../../desktop/src/i18n.ts';
 import type {
   Bot,
   ChoiceRequest,
@@ -38,7 +49,7 @@ async function apiJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 401 && appMounted) {
       location.reload();
     }
-    const message = typeof payload.error === 'string' ? payload.error : `요청에 실패했습니다 (${response.status}).`;
+    const message = typeof payload.error === 'string' ? payload.error : t('web.requestError', { status: response.status });
     throw new Error(message);
   }
   return payload as T;
@@ -52,23 +63,20 @@ function mountApp(status: AuthStatus): void {
   const authPanel = document.getElementById('web-auth-panel');
   const mainEl = document.querySelector('main');
   const userBar = document.getElementById('web-user-bar');
-  const userLabel = document.getElementById('web-user-label');
-  const refreshButton = document.getElementById('refresh');
-  const settingsButton = document.getElementById('settings-open');
+  const userName = document.getElementById('web-user-name');
+  const userRole = document.getElementById('web-user-role');
+  const commandMenu = document.getElementById('command-menu');
   const viewSwitcher = document.querySelector<HTMLElement>('.view-switcher');
   const countPill = document.getElementById('count');
 
   if (authPanel) authPanel.hidden = true;
   if (mainEl) mainEl.hidden = false;
-  if (refreshButton) refreshButton.hidden = false;
-  if (settingsButton) settingsButton.hidden = false;
+  if (commandMenu) commandMenu.hidden = false;
   if (viewSwitcher) viewSwitcher.hidden = false;
   if (countPill) countPill.hidden = false;
   if (userBar) userBar.hidden = false;
-  if (userLabel) {
-    const roleText = status.role === 'owner' ? '소유자' : '읽기 전용';
-    userLabel.textContent = `${status.username ?? ''} · ${roleText}`;
-  }
+  if (userName) userName.textContent = status.username ?? '';
+  if (userRole) userRole.dataset.i18n = status.role === 'owner' ? 'web.owner' : 'web.viewer';
 
   window.orcaDemo = {
     listBots: async () => (await apiJson<{ bots: Bot[] }>('/api/bots')).bots,
@@ -91,6 +99,7 @@ function mountApp(status: AuthStatus): void {
   const canPair = status.mode === 'remote' && status.role === 'owner';
   window.orcaConnection = {
     mode: status.mode,
+    readOnly: !status.writesEnabled,
     toggleMode: async () => {},
     status: async () => {
       if (canPair) return { address: status.address, remembered: true };
@@ -110,23 +119,56 @@ function mountApp(status: AuthStatus): void {
     } : {})
   };
 
-  void import('../../desktop/src/renderer.ts').then(() => {
-    const hint = document.getElementById('mode-hint');
-    if (hint && canPair) {
-      hint.textContent = status.writesEnabled
-        ? 'Orca Activity Deck 서버의 Orca 소유자 연결을 통해 조회·응답·상태 변경을 수행합니다.'
-        : '현재 브라우저 세션은 읽기 전용입니다. 조회만 가능합니다.';
-    }
-  });
+  void import('../../desktop/src/renderer.ts');
 }
 
 async function bootstrap(): Promise<void> {
   const authPanel = document.getElementById('web-auth-panel');
   const mainEl = document.querySelector('main');
-  const refreshButton = document.getElementById('refresh');
+  const commandMenu = document.getElementById('command-menu');
+  const viewSwitcher = document.querySelector<HTMLElement>('.view-switcher');
+  const countPill = document.getElementById('count');
+  const badge = document.getElementById('demo-badge');
+  const modeNote = document.getElementById('web-auth-mode');
   const loginForm = document.getElementById('web-login-form') as HTMLFormElement | null;
   const loginFeedback = document.getElementById('web-login-feedback');
   const logoutButton = document.getElementById('web-logout') as HTMLButtonElement | null;
+  const languageButtons = document.querySelectorAll<HTMLButtonElement>('[data-web-lang]');
+  let authMode: AuthStatus['mode'] | undefined;
+
+  function translateSignIn(): void {
+    applyStaticTranslations(document);
+    if (badge) badge.textContent = t('badge.webAuth');
+    if (modeNote) {
+      modeNote.textContent = t(authMode === 'demo' ? 'web.modeDemo' : authMode === 'live' ? 'web.modeLive'
+        : authMode === 'remote' ? 'web.modeRemote' : 'desc.webAuth');
+    }
+    languageButtons.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.webLang === getLocale())));
+  }
+
+  function showSignIn(): void {
+    translateSignIn();
+    if (mainEl) mainEl.hidden = true;
+    if (commandMenu) commandMenu.hidden = true;
+    if (viewSwitcher) viewSwitcher.hidden = true;
+    if (countPill) countPill.hidden = true;
+    if (authPanel) authPanel.hidden = false;
+  }
+
+  languageButtons.forEach(btn => btn.addEventListener('click', () => {
+    const locale = parseLocale(btn.dataset.webLang);
+    if (!locale || appMounted) return;
+    setLocale(locale);
+    persistLocale(locale);
+    translateSignIn();
+  }));
+  window.addEventListener('storage', event => {
+    if (!appMounted && (event.key === localeStorageKey || event.key === null)) {
+      setLocale(readStoredLocale() ?? defaultLocale);
+      translateSignIn();
+    }
+  });
+  translateSignIn();
 
   logoutButton?.addEventListener('click', () => {
     logoutButton.disabled = true;
@@ -146,7 +188,7 @@ async function bootstrap(): Promise<void> {
     const password = passInput.value;
     passInput.value = '';
     submitBtn.disabled = true;
-    if (loginFeedback) loginFeedback.textContent = '로그인 중…';
+    if (loginFeedback) loginFeedback.textContent = t('web.signingIn');
     try {
       const result = await apiJson<AuthStatus>('/api/auth/login', {
         method: 'POST',
@@ -156,7 +198,7 @@ async function bootstrap(): Promise<void> {
       mountApp(result);
     } catch (error) {
       if (loginFeedback) {
-        loginFeedback.textContent = error instanceof Error ? error.message : '로그인에 실패했습니다.';
+        loginFeedback.textContent = error instanceof Error ? error.message : t('web.loginError');
       }
     } finally {
       submitBtn.disabled = false;
@@ -169,45 +211,13 @@ async function bootstrap(): Promise<void> {
       mountApp(status);
       return;
     }
-    const modeNote = document.getElementById('web-auth-mode');
-    if (modeNote) {
-      modeNote.textContent =
-        status.mode === 'demo'
-          ? '현재 서버는 DEMO(합성 데이터) 모드로 실행 중입니다.'
-          : status.mode === 'live'
-            ? '현재 서버는 로컬 Orca 읽기 전용 모드로 실행 중입니다.'
-            : '현재 서버는 원격 Orca 중계 모드로 실행 중입니다.';
-    }
-    const settingsButton = document.getElementById('settings-open');
-    const viewSwitcher = document.querySelector<HTMLElement>('.view-switcher');
-    const countPill = document.getElementById('count');
-    const badge = document.getElementById('demo-badge');
-    const subtitle = document.getElementById('mode-description');
-    if (badge) badge.textContent = 'WEB · HTTPS 로그인 필요';
-    if (subtitle) subtitle.textContent = 'Orca Activity Deck 서버 계정으로 로그인하세요.';
-    if (mainEl) mainEl.hidden = true;
-    if (refreshButton) refreshButton.hidden = true;
-    if (settingsButton) settingsButton.hidden = true;
-    if (viewSwitcher) viewSwitcher.hidden = true;
-    if (countPill) countPill.hidden = true;
-    if (authPanel) authPanel.hidden = false;
+    authMode = status.mode;
+    showSignIn();
   } catch (error) {
     if (loginFeedback) {
-      loginFeedback.textContent = error instanceof Error ? error.message : '서버 상태를 확인할 수 없습니다.';
+      loginFeedback.textContent = error instanceof Error ? error.message : t('web.statusError');
     }
-    const settingsButton = document.getElementById('settings-open');
-    const viewSwitcher = document.querySelector<HTMLElement>('.view-switcher');
-    const countPill = document.getElementById('count');
-    const badge = document.getElementById('demo-badge');
-    const subtitle = document.getElementById('mode-description');
-    if (badge) badge.textContent = 'WEB · HTTPS 로그인 필요';
-    if (subtitle) subtitle.textContent = 'Orca Activity Deck 서버 계정으로 로그인하세요.';
-    if (mainEl) mainEl.hidden = true;
-    if (refreshButton) refreshButton.hidden = true;
-    if (settingsButton) settingsButton.hidden = true;
-    if (viewSwitcher) viewSwitcher.hidden = true;
-    if (countPill) countPill.hidden = true;
-    if (authPanel) authPanel.hidden = false;
+    showSignIn();
   }
 }
 
