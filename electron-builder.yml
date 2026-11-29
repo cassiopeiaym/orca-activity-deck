@@ -1,0 +1,31 @@
+appId: dev.orcawidget.desktop
+productName: Orca Bot Widget
+extraMetadata:
+  productName: Orca Bot Widget
+artifactName: orca-bot-widget-${version}-${os}-${arch}.${ext}
+directories:
+  app: apps/desktop
+  output: release
+files:
+  - dist/**/*
+extraResources:
+  - from: LICENSE
+    to: licenses/Orca-Activity-Deck-LICENSE
+  - from: packages/orca-adapter/vendor/ORCA-LICENSE
+    to: licenses/ORCA-LICENSE
+npmRebuild: false
+mac:
+  category: public.app-category.productivity
+  target: dmg
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+linux:
+  target: deb
+  category: Utility
+  executableName: orca-bot-widget
+  maintainer: cassiopeiaym <cassiopeiaym@users.noreply.github.com>
+win:
+  target: nsis
+  signExecutable: false
+  artifactName: orca-bot-widget-${version}-windows-${arch}-setup.${ext}

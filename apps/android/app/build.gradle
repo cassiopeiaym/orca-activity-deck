@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'dev.orcawidget.android'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'dev.orcawidget.android'
+        minSdk 26
+        targetSdk 36
+        versionCode 9
+        versionName '0.4.5-launchpad'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/widgetAssets'))
+}
+
+def workspace = rootProject.layout.projectDirectory.dir('../..')
+tasks.register('bundleWidget', Exec) {
+    workingDir workspace.asFile
+    commandLine 'node', 'apps/android/scripts/build-web.mjs'
+    inputs.files(
+        workspace.file('package-lock.json'),
+        workspace.dir('apps/android/scripts'),
+        workspace.dir('apps/android/web'),
+        workspace.dir('apps/desktop/src'),
+        workspace.dir('packages/core/src'),
+        workspace.dir('packages/orca-adapter/src')
+    )
+    outputs.dir(layout.buildDirectory.dir('generated/widgetAssets'))
+}
+tasks.named('preBuild').configure { dependsOn('bundleWidget') }
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.16.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+}

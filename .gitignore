@@ -1,0 +1,17 @@
+.DS_Store
+node_modules/
+dist/
+/release/
+.test-dist/
+coverage/
+.env
+.env.*
+!.env.example
+.certs/
+AGENTS.override.md
+
+# Android release credentials
+*.p12
+*.jks
+*.keystore
+keystore.properties

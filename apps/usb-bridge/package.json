@@ -1,0 +1,6 @@
+{
+  "name": "@orca/usb-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Loopback-only host USB bridge for Android Orca Bot Widget over adb reverse."
+}

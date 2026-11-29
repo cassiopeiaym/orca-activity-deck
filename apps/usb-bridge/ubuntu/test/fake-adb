@@ -1,0 +1,27 @@
+#!/usr/bin/python3
+import sys
+from pathlib import Path
+
+fixture = Path(__file__).resolve().parent
+args = sys.argv[1:]
+if args == ["devices", "-l"]:
+    print("List of devices attached")
+    if not (fixture / "unplugged").exists():
+        print(f"fixture-phone device usb:1-2 transport_id:{(fixture / 'transport').read_text().strip()}")
+    sys.exit(0)
+
+transport = (fixture / "transport").read_text().strip()
+if (fixture / "unplugged").exists() or args[:3] != ["-t", transport, "reverse"]:
+    sys.exit("USB transport unavailable")
+rule = fixture / f"forward-{transport}"
+if args[3:] == ["--list"]:
+    if rule.exists():
+        print("UsbFfs tcp:18765 tcp:18765")
+elif args[3:] == ["--no-rebind", "tcp:18765", "tcp:18765"]:
+    if rule.exists():
+        sys.exit("Port already forwarded")
+    rule.touch()
+elif args[3:] == ["--remove", "tcp:18765"]:
+    rule.unlink(missing_ok=True)
+else:
+    sys.exit("Unexpected adb command")

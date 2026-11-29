@@ -1,0 +1,19 @@
+[Unit]
+Description=Orca Bot Widget USB bridge
+
+[Service]
+Type=notify
+NotifyAccess=main
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-%h/.config/orca-usb-bridge/bridge.env
+ExecStart=/usr/bin/orca-usb-bridge serve
+RuntimeDirectory=orca-usb-bridge
+RuntimeDirectoryMode=0700
+UMask=0077
+KillMode=mixed
+TimeoutStartSec=25s
+TimeoutStopSec=14s
+
+[Install]
+WantedBy=default.target

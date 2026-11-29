@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Orca Bot Widget — DEMO</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body data-pad-size="normal" data-glow="neon" data-view="deck">
+    <header class="command-bar">
+      <div class="command-left">
+        <div class="brand-mark mini" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="view-switcher" role="tablist" aria-label="View mode">
+          <button id="view-deck-btn" type="button" class="view-tab" data-view="deck" role="tab" aria-selected="true">
+            <span class="view-icon" aria-hidden="true">⊞</span>
+            <span data-i18n="view.deck">Deck</span>
+          </button>
+          <button id="view-flow-btn" type="button" class="view-tab" data-view="flow" role="tab" aria-selected="false">
+            <span class="view-icon" aria-hidden="true">⇄</span>
+            <span data-i18n="view.flow">Flow</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="command-center">
+        <span id="demo-badge" class="badge">DEMO · 합성 데이터</span>
+        <span id="count" class="count-pill">표시 —</span>
+        <span id="updated" class="sync-pill"></span>
+      </div>
+
+      <div class="header-actions">
+        <button id="refresh" type="button" class="btn-ghost btn-compact" data-i18n="action.refresh">새로고침</button>
+        <button id="settings-open" type="button" class="btn-accent btn-compact" data-i18n="action.settings">설정</button>
+        <button id="disconnect-button" type="button" class="btn-danger btn-compact" data-i18n="action.disconnect" hidden>연결 해제</button>
+        <button id="mode-switch" type="button" class="btn-ghost">원격 Orca 열기</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="settings-panel" class="settings-panel" data-presentation="modal" hidden aria-labelledby="settings-title">
+        <div class="settings-shell">
+          <div class="settings-header">
+            <div>
+              <p class="eyebrow" id="settings-eyebrow" data-i18n="settings.eyebrow">CONTROL CENTER</p>
+              <h2 id="settings-title" data-i18n="settings.title">연결 및 환경 설정</h2>
+            </div>
+            <button id="settings-close" type="button" class="btn-ghost" data-i18n="action.closeBoard">보드 닫기</button>
+          </div>
+
+          <div id="onboarding-banner" class="onboarding-banner" hidden>
+            <p class="onboarding-lead" data-i18n="onboarding.lead">Orca 런타임에 연결하면 봇별 런치패드와 세션 플로우가 즉시 활성화됩니다.</p>
+            <ol class="onboarding-steps">
+              <li class="onboarding-step" data-step="1">
+                <span class="step-num">01</span>
+                <div>
+                  <strong data-i18n="onboarding.step1Title">네트워크 · 경로 확인</strong>
+                  <p data-i18n="onboarding.step1Body">Tailscale(tailscale ip -4) 또는 사설망으로 서버와 연결하세요. Android는 USB 케이블 오프라인 연결도 가능합니다.</p>
+                </div>
+              </li>
+              <li class="onboarding-step" data-step="2">
+                <span class="step-num">02</span>
+                <div>
+                  <strong data-i18n="onboarding.step2Title">런타임 페어링 링크 발급</strong>
+                  <p data-i18n="onboarding.step2Body">서버 Orca Settings → Remote Orca Servers 또는 orca-ide pair --address TailscaleIP:6768로 링크를 복사하세요.</p>
+                </div>
+              </li>
+              <li class="onboarding-step" data-step="3">
+                <span class="step-num">03</span>
+                <div>
+                  <strong data-i18n="onboarding.step3Title">연결 및 전체화면 진입</strong>
+                  <p data-i18n="onboarding.step3Body">아래 입력란에 링크를 붙여 넣고 연결하면 Deck과 Flow 화면이 활성화됩니다.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="settings-tabs" role="tablist" aria-label="설정 탭">
+            <button type="button" class="settings-tab" role="tab" id="tab-btn-connection" data-tab="connection" aria-selected="true" aria-controls="tab-connection" data-i18n="tab.connection">연결</button>
+            <button type="button" class="settings-tab" role="tab" id="tab-btn-display" data-tab="display" aria-selected="false" aria-controls="tab-display" data-i18n="tab.display">화면 · 언어</button>
+            <button type="button" class="settings-tab" role="tab" id="tab-btn-diagnostics" data-tab="diagnostics" aria-selected="false" aria-controls="tab-diagnostics" data-i18n="tab.diagnostics">진단 · 명령</button>
+          </div>
+
+          <div id="tab-connection" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-connection">
+            <div class="connection-status-card">
+              <div>
+                <span class="status-label-mini" data-i18n="settings.currentStatus">현재 연결 상태</span>
+                <strong id="settings-connection-state">DEMO · 합성 데이터</strong>
+              </div>
+              <p id="mode-description" class="hint">원본 Orca에 연결되지 않았습니다. 이 화면의 변경은 앱 메모리에만 적용됩니다.</p>
+              <p id="mode-hint" class="hint">데모 응답과 상태 변경은 합성 Items에 적용됩니다.</p>
+            </div>
+
+            <form id="remote-connect" class="connect-form" hidden>
+              <label for="pair-code" data-i18n="settings.pairLinkLabel">Orca 페어링 링크</label>
+              <input id="pair-code" type="password" required maxlength="16384" autocomplete="off" spellcheck="false" placeholder="orca://pair?code=..." />
+              <label for="pair-override" data-i18n="settings.pairOverrideLabel">서버 주소 덮어쓰기 (선택 · Tailscale IP:포트)</label>
+              <input id="pair-override" type="text" maxlength="256" autocomplete="off" spellcheck="false" placeholder="예: 100.64.1.20:6768 또는 host.tailnet.ts.net:6768" data-i18n-placeholder="settings.pairOverridePlaceholder" />
+              <div class="connect-actions">
+                <button id="pair-submit" type="submit" class="primary" data-i18n="action.connectServer">서버 연결</button>
+                <button id="onboarding-demo-btn" type="button" class="btn-ghost" hidden data-i18n="action.tryDemo">데모로 먼저 둘러보기</button>
+              </div>
+              <p id="pair-feedback" class="hint" role="status" aria-live="polite"></p>
+            </form>
+
+            <details id="connection-guide" class="guide">
+              <summary data-i18n="settings.guideSummary">Orca 연결 가이드</summary>
+              <ol>
+                <li>서버와 이 기기를 같은 Tailscale 또는 사설망에 연결합니다. 서버의 Tailscale IP는 <code>tailscale ip -4</code>로 확인할 수 있습니다.</li>
+                <li><strong>IP만 단독 입력할 수 없는 이유:</strong> 원격 Orca는 Curve25519 E2EE 공개키와 일회용 티켓을 요구합니다. 서버 Orca의 <strong>Settings → Remote Orca Servers</strong> 또는 아래 CLI로 런타임 페어링 링크를 발급하세요. <code>orca-ide pair --address TailscaleIP:6768</code> macOS·Windows Orca CLI는 <code>orca pair</code>를 사용합니다.</li>
+                <li><strong>원격 Orca 열기</strong>에서 공식 Orca Mobile QR이 아닌 런타임 페어링 링크를 붙여 넣고 <strong>서버 연결</strong>을 누릅니다. 링크 안 주소가 <code>127.0.0.1</code>이나 사내 IP라면 아래 <strong>서버 주소 덮어쓰기</strong>에 <code>TailscaleIP:포트</code>를 함께 입력하세요.</li>
+              </ol>
+              <p class="hint">저장된 연결은 원격 모드에서 다시 열 때 자동 복원되며, 다른 서버로 바꾸려면 상단 <strong>연결 해제</strong>를 누르세요. 연결이 안 되면 <code>npm run diagnose</code>로 Tailscale·포트·링크를 점검할 수 있습니다.</p>
+              <p id="desktop-guide-note" class="hint">데스크톱 원격 연결은 조회·선택형 응답·상태 변경을 지원합니다. 설치 앱과 개발용 앱은 로컬 프로필이 분리되어 있으며, 같은 PC의 로컬 Orca 조회는 macOS·Linux에서 <code>ORCA_WIDGET_MODE=live</code>로 열 수 있습니다.</p>
+              <p id="android-guide-note" hidden class="hint">Android 원격 모드는 Tailscale IPv4/MagicDNS/IPv6·사설 IPv4의 원격 읽기 전용 연결을 지원하며 인증 정보를 Android Keystore에 암호화 저장합니다. 무선 연결이 어려운 경우 상단 <strong>USB 브리지</strong> 버튼으로 PC에서 <code>npm run bridge:usb</code>와 <code>npm run bridge:adb</code>를 실행해 케이블로 연결할 수 있습니다.</p>
+              <p id="web-guide-note" hidden class="hint">브라우저 앱은 Widget 서버가 보유한 Orca 연결을 HTTPS로 중계합니다. 서버는 <code>ORCA_WEB_PAIRING_FILE</code>로 원격 페어링을 유지할 수 있으며, <code>owner</code> 계정만 원격 연결·해제와 쓰기(서버에 <code>ORCA_WEB_ENABLE_WRITES=1</code> 설정 시)를 수행하고 <code>viewer</code> 계정은 읽기 전용으로 동작합니다.</p>
+            </details>
+          </div>
+
+          <div id="tab-display" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-display" hidden>
+            <div class="pref-group">
+              <span class="pref-label" data-i18n="settings.languageLabel">언어 / Language</span>
+              <div class="segmented" role="group" aria-label="Language">
+                <button type="button" class="seg-btn" id="lang-ko-btn" data-set-lang="ko" aria-pressed="true">한국어</button>
+                <button type="button" class="seg-btn" id="lang-en-btn" data-set-lang="en" aria-pressed="false">English</button>
+              </div>
+            </div>
+            <div class="pref-group">
+              <span class="pref-label" data-i18n="settings.padSizeLabel">런치패드 패드 크기</span>
+              <div class="segmented" role="group" aria-label="패드 크기">
+                <button type="button" class="seg-btn" data-set-pad-size="compact" aria-pressed="false" data-i18n="settings.padCompact">컴팩트</button>
+                <button type="button" class="seg-btn" data-set-pad-size="normal" aria-pressed="true" data-i18n="settings.padNormal">표준</button>
+                <button type="button" class="seg-btn" data-set-pad-size="large" aria-pressed="false" data-i18n="settings.padLarge">크게</button>
+              </div>
+            </div>
+            <div class="pref-group">
+              <span class="pref-label" data-i18n="settings.glowLabel">네온 글로우 강도</span>
+              <div class="segmented" role="group" aria-label="네온 글로우">
+                <button type="button" class="seg-btn" data-set-glow="neon" aria-pressed="true" data-i18n="settings.glowNeon">네온 강조</button>
+                <button type="button" class="seg-btn" data-set-glow="subtle" aria-pressed="false" data-i18n="settings.glowSubtle">절제</button>
+              </div>
+            </div>
+            <div class="pref-group">
+              <span class="pref-label" data-i18n="settings.legendLabel">상태별 패드 테두리 범례</span>
+              <div class="legend-grid">
+                <div class="legend-item" data-status="needs_you"><span class="legend-swatch"></span><div><strong data-i18n="status.needs_you">Needs you</strong><small data-i18n="legend.needsYou">레인보우 네온 · 응답 대기 최우선</small></div></div>
+                <div class="legend-item" data-status="in_progress"><span class="legend-swatch"></span><div><strong data-i18n="status.in_progress">진행 중</strong><small data-i18n="legend.inProgress">네온 시안 · Bot 작업 실행 중</small></div></div>
+                <div class="legend-item" data-status="waiting"><span class="legend-swatch"></span><div><strong data-i18n="status.waiting">대기</strong><small data-i18n="legend.waiting">네온 앰버 · 대기 사유 보유</small></div></div>
+                <div class="legend-item" data-status="planned"><span class="legend-swatch"></span><div><strong data-i18n="status.planned">예정</strong><small data-i18n="legend.planned">네온 바이올렛 · 대기열 예정</small></div></div>
+                <div class="legend-item" data-status="closed"><span class="legend-swatch"></span><div><strong data-i18n="status.closed">종료</strong><small data-i18n="legend.closed">딥 슬레이트 · 완료/종료 항목</small></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-diagnostics" class="settings-tab-panel" role="tabpanel" aria-labelledby="tab-btn-diagnostics" hidden>
+            <div class="diag-card">
+              <p class="hint" data-i18n="diag.lead">터미널에서 아래 명령으로 Tailscale IP, Orca 포트, 페어링 링크와 USB 브리지를 즉시 진단할 수 있습니다.</p>
+              <div class="cmd-list">
+                <div><span data-i18n="diag.cmdEnv">환경 · 포트 진단</span><code>npm run diagnose -- --target 100.64.1.20:6768</code></div>
+                <div><span data-i18n="diag.cmdPair">Linux 페어링 링크 발급</span><code>orca-ide pair --address 100.64.1.20:6768</code></div>
+                <div><span data-i18n="diag.cmdUsb">Android USB 브리지 실행</span><code>ORCA_BRIDGE_MODE=demo npm run bridge:usb &amp;&amp; npm run bridge:adb</code></div>
+                <div><span data-i18n="diag.cmdCert">브라우저 HTTPS 인증서</span><code>npm run web:gen-cert -- 100.64.1.20 .certs</code></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="workspace-shell" class="workspace-shell">
+        <section class="control-strip" aria-label="필터 및 요약">
+          <div>
+            <p id="kpi-scope" data-i18n="kpi.scope" class="hint kpi-scope">상태별 건수 · Bot 필터 기준</p>
+            <div class="kpi-row" id="kpi-row" role="group" aria-labelledby="kpi-scope">
+              <button type="button" class="kpi-chip" data-quick-status="" aria-pressed="true"><span data-i18n="kpi.all">전체</span><strong id="kpi-total">—</strong></button>
+              <button type="button" class="kpi-chip kpi-needs" data-quick-status="needs_you" aria-pressed="false"><span data-i18n="status.needs_you">Needs you</span><strong id="kpi-needs">—</strong></button>
+              <button type="button" class="kpi-chip kpi-progress" data-quick-status="in_progress" aria-pressed="false"><span data-i18n="status.in_progress">진행 중</span><strong id="kpi-progress">—</strong></button>
+              <button type="button" class="kpi-chip kpi-waiting" data-quick-status="waiting" aria-pressed="false"><span data-i18n="status.waiting">대기</span><strong id="kpi-waiting">—</strong></button>
+              <button type="button" class="kpi-chip kpi-planned" data-quick-status="planned" aria-pressed="false"><span data-i18n="status.planned">예정</span><strong id="kpi-planned">—</strong></button>
+              <button type="button" class="kpi-chip kpi-closed" data-quick-status="closed" aria-pressed="false"><span data-i18n="status.closed">종료</span><strong id="kpi-closed">—</strong></button>
+            </div>
+          </div>
+          <div class="filter-controls">
+            <button id="flow-handoffs-only" type="button" class="btn-ghost btn-compact" aria-pressed="false" hidden data-i18n="action.handoffsOnly">핸드오프만</button>
+            <label class="inline-field" for="bot-filter">
+              <span data-i18n="filter.bot">Bot</span>
+              <select id="bot-filter">
+                <option value="" data-i18n="filter.allBots">모든 Bot</option>
+              </select>
+            </label>
+            <label class="inline-field" for="status-filter">
+              <span data-i18n="filter.status">상태</span>
+              <select id="status-filter">
+                <option value="" data-i18n="filter.allStatuses">모든 상태</option>
+                <option value="needs_you" data-i18n="status.needs_you">Needs you</option>
+                <option value="planned" data-i18n="status.planned">예정</option>
+                <option value="waiting" data-i18n="status.waiting">대기</option>
+                <option value="in_progress" data-i18n="status.in_progress">진행 중</option>
+                <option value="closed" data-i18n="status.closed">종료</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <p id="loading" class="status-banner" role="status" aria-live="polite"></p>
+        <p id="error" class="status-banner" role="alert"></p>
+
+        <div id="deck-view" class="workspace-grid">
+          <section class="list-panel" aria-labelledby="list-title">
+            <h2 id="list-title" class="sr-only" data-i18n="view.deckTitle">Bot Launchpad</h2>
+            <div id="items" class="items"></div>
+          </section>
+        </div>
+
+        <section id="flow-view" class="flow-view" aria-labelledby="flow-title" hidden>
+          <h2 id="flow-title" class="sr-only" data-i18n="view.flowTitle">작업 순서도</h2>
+          <p id="flow-count" class="flow-count"></p>
+          <p id="flow-empty" class="hint flow-empty" hidden></p>
+          <div id="flow-stage" class="flow-stage" role="region" aria-labelledby="flow-title" tabindex="0" hidden>
+            <div id="flow-diagram" class="flow-diagram">
+              <svg id="flow-svg" class="flow-svg" aria-hidden="true"></svg>
+              <div id="flow-steps" class="flow-steps"></div>
+            </div>
+          </div>
+          <section id="flow-unlinked" class="flow-unlinked" aria-labelledby="flow-unlinked-title" hidden>
+            <h3 id="flow-unlinked-title" data-i18n="flow.unlinked">인계 연결이 확인되지 않은 작업</h3>
+            <div id="flow-unlinked-items" class="flow-unlinked-items"></div>
+          </section>
+        </section>
+      </div>
+
+      <dialog id="detail-panel" class="detail-panel" aria-labelledby="detail-title">
+        <div class="detail-modal-card">
+          <div class="detail-head">
+            <div>
+              <p class="eyebrow" data-i18n="detail.eyebrow">PAD INSPECTOR</p>
+              <h2 id="detail-title" data-i18n="detail.title">상세</h2>
+            </div>
+            <button id="detail-close" type="button" class="btn-ghost" autofocus>닫기</button>
+          </div>
+          <div id="notice" role="status" aria-live="polite"></div>
+          <div id="detail">
+            <div class="empty-detail">
+              <div class="empty-pad-icon" aria-hidden="true"></div>
+              <p class="hint" data-i18n="detail.empty">패드나 플로우 노드를 누르면 상세 내용과 가능한 동작이 표시됩니다.</p>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    </main>
+    <script src="renderer.js"></script>
+  </body>
+</html>

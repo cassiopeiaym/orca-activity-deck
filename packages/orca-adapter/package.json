@@ -1,0 +1,1 @@
+{"name":"@orca/orca-adapter","version":"0.1.0","private":true,"dependencies":{"tweetnacl":"1.0.3","ws":"8.22.0","zod":"4.6.7"}}

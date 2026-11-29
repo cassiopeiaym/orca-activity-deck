@@ -1,0 +1,131 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android-apk.yml
+      - apps/android/**
+      - package.json
+      - package-lock.json
+      - apps/usb-bridge/**
+      - apps/desktop/src/**
+      - packages/core/**
+      - packages/orca-adapter/src/**
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/android-apk.yml
+      - apps/android/**
+      - package.json
+      - package-lock.json
+      - apps/usb-bridge/**
+      - apps/desktop/src/**
+      - packages/core/**
+      - packages/orca-adapter/src/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm test
+      - run: npx --no-install tsc -p apps/android/web/tsconfig.json
+      - name: Build the debug APK
+        working-directory: apps/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify the installed app on Android 15
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          image='system-images;android-35;google_apis;x86_64'
+          manager=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -1)
+          test -n "$manager"
+          "$manager" --install 'emulator' "$image"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$(dirname "$manager")/avdmanager" create avd --force --name widget-check \
+            --package "$image" --device pixel_5 --path "$ANDROID_AVD_HOME/widget-check.avd"
+          test -s "$ANDROID_AVD_HOME/widget-check.ini"
+          printf '\ndisk.dataPartition.size=2048M\n' >> "$ANDROID_AVD_HOME/widget-check.avd/config.ini"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd widget-check -no-window -no-audio \
+            -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 -partition-size 2048 \
+            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          bridge_pid=''
+          cleanup() {
+            result=$?
+            if (( result )); then
+              adb logcat -d -s TestRunner:I ActivityManager:W AndroidRuntime:E | tail -120 || true
+              tail -100 "$RUNNER_TEMP/emulator.log" || true
+            fi
+            if [[ -n "$bridge_pid" ]]; then kill "$bridge_pid" 2>/dev/null || true; fi
+            adb emu kill >/dev/null 2>&1 || true
+            exit "$result"
+          }
+          trap cleanup EXIT
+          timeout 180s bash -c 'until adb devices | grep -q "^emulator-.*device$"; do kill -0 "$1" || exit 1; sleep 2; done' _ "$emulator_pid"
+          timeout 180s bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          sleep 5
+          adb shell wm dismiss-keyguard || true
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk
+          adb install -r -t apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          npm run build:bridge
+          usb_test_token='orca-usb-smoke-fixture'
+          ORCA_BRIDGE_MODE=demo ORCA_BRIDGE_TOKEN="$usb_test_token" node apps/usb-bridge/dist/bridge.cjs \
+            > "$RUNNER_TEMP/usb-bridge.log" 2>&1 &
+          bridge_pid=$!
+          timeout 20s bash -c 'until curl --fail --silent -H "X-Orca-Bridge-Token: $1" http://127.0.0.1:18765/api/health >/dev/null; do kill -0 "$2" || exit 1; sleep 1; done' _ "$usb_test_token" "$bridge_pid"
+          adb reverse tcp:18765 tcp:18765
+          adb shell am instrument -w -e usbTestToken "$usb_test_token" \
+            dev.orcawidget.android.test/androidx.test.runner.AndroidJUnitRunner \
+            | tee "$RUNNER_TEMP/android-test.log"
+          grep -F 'OK (6 tests)' "$RUNNER_TEMP/android-test.log"
+      - name: Prepare APK and checksum
+        run: |
+          mkdir -p release/android
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk release/android/orca-bot-widget-0.4.5-launchpad-debug.apk
+          cd release/android
+          sha256sum orca-bot-widget-0.4.5-launchpad-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: orca-bot-widget-android-debug
+          path: release/android/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload emulator log on failure
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: android-test-logs
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/android-test.log
+            ${{ runner.temp }}/usb-bridge.log
+          if-no-files-found: ignore
+          retention-days: 7

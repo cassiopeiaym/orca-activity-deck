@@ -1,0 +1,78 @@
+name: Web browser app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/web-app.yml
+      - apps/web/**
+      - apps/usb-bridge/**
+      - apps/desktop/src/**
+      - packages/**
+      - scripts/**
+      - package.json
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/web-app.yml
+      - apps/web/**
+      - apps/usb-bridge/**
+      - apps/desktop/src/**
+      - packages/**
+      - scripts/**
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run typecheck
+      - run: npm run build:web
+      - run: npm run build:bridge
+      - run: npm test
+      - name: Verify TLS certificate helper and bundled HTTPS server startup
+        run: |
+          set -euo pipefail
+          cert_dir="$RUNNER_TEMP/orca-web-certs"
+          node apps/web/scripts/gen-cert.mjs 127.0.0.1 "$cert_dir"
+          ORCA_WEB_MODE=demo \
+          ORCA_WEB_HOST=127.0.0.1 \
+          ORCA_WEB_PORT=18443 \
+          ORCA_WEB_TLS_CERT="$cert_dir/server.crt" \
+          ORCA_WEB_TLS_KEY="$cert_dir/server.key" \
+          ORCA_WEB_USERNAME=owner \
+          ORCA_WEB_PASSWORD=smoke-test-password \
+          node apps/web/dist/server.cjs > "$RUNNER_TEMP/web.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl --cacert "$cert_dir/server.crt" -sf https://127.0.0.1:18443/api/auth/status | grep -q '"mode":"demo"'; then
+              echo "HTTPS web server smoke check passed."
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/web.log"
+          exit 1
+      - name: Package the verified web server
+        run: node apps/web/scripts/package-web.mjs v0.4.5-preview.1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orca-activity-deck-web
+          path: release/web/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

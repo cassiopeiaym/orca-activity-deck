@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 /usr/lib/orca-usb-bridge/bridge_gui.py "$@"

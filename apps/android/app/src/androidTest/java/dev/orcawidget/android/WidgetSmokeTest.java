@@ -1,0 +1,242 @@
+package dev.orcawidget.android;
+
+import android.content.Context;
+import android.os.SystemClock;
+import android.webkit.WebView;
+
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+@RunWith(AndroidJUnit4.class)
+public final class WidgetSmokeTest {
+    @Test
+    public void filtersAndAnswersDemoItem() throws InterruptedException {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(app, "document.querySelectorAll('.item-row').length === 6");
+            evaluate(app, "document.getElementById('settings-open').click();");
+            waitFor(app, "!document.getElementById('settings-panel').hidden");
+            evaluate(app, "document.querySelector('#connection-guide summary').click();");
+            waitFor(app, """
+                    document.getElementById('connection-guide').open &&
+                    document.getElementById('connection-guide').textContent.includes('orca-ide pair') &&
+                    document.getElementById('desktop-guide-note').hidden &&
+                    !document.getElementById('android-guide-note').hidden
+                    """);
+            evaluate(app, "document.getElementById('settings-close').click();");
+            waitFor(app, "document.getElementById('settings-panel').hidden");
+            evaluate(app, """
+                    const filter = document.getElementById('bot-filter');
+                    filter.value = 'bot-b';
+                    filter.dispatchEvent(new Event('change'));
+                    """);
+            waitFor(app, "document.querySelectorAll('.item-row').length === 3");
+
+            evaluate(app, "document.querySelector('[data-quick-status=needs_you]').click();");
+            waitFor(app, """
+                    document.querySelectorAll('.item-row').length === 1 &&
+                    document.getElementById('count').textContent === '표시 1개' &&
+                    document.getElementById('kpi-total').textContent === '3' &&
+                    document.getElementById('kpi-progress').textContent === '2'
+                    """);
+            evaluate(app, "document.querySelector('.item-row').click();");
+            waitFor(app, "!!document.querySelector('input[name=choice]')");
+            evaluate(app, """
+                    document.querySelector('input[name=choice]').click();
+                    document.querySelector('#detail form button[type=submit]').click();
+                    """);
+            waitFor(app, """
+                    document.getElementById('notice').textContent.includes('데모 변경 확인') &&
+                    document.getElementById('detail').textContent.includes('진행 중') &&
+                    document.querySelectorAll('.item-row').length === 0 &&
+                    document.getElementById('count').textContent === '표시 0개' &&
+                    document.getElementById('kpi-total').textContent === '3' &&
+                    document.getElementById('kpi-progress').textContent === '3'
+                    """);
+        }
+    }
+
+    @Test
+    public void switchesDeckAndFlowFromTheCommandBar() throws InterruptedException {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(app, "document.querySelectorAll('.item-row').length === 6");
+            assertEquals("true", evaluate(app, """
+                    const bar = document.querySelector('.command-bar');
+                    const deck = document.querySelector('.bot-pads');
+                    const pad = deck.querySelector('.pad');
+                    const grid = getComputedStyle(deck);
+                    const gap = parseFloat(grid.columnGap);
+                    const padSize = Math.min(136, deck.clientWidth);
+                    return bar.contains(document.getElementById('view-deck-btn')) &&
+                        bar.contains(document.getElementById('view-flow-btn')) &&
+                        document.getElementById('view-deck-btn').getAttribute('aria-selected') === 'true' &&
+                        pad.offsetWidth === padSize && pad.offsetHeight === padSize &&
+                        grid.gridTemplateColumns.split(' ').length === Math.floor((deck.clientWidth + gap) / (padSize + gap));
+                    """));
+
+            evaluate(app, "document.getElementById('view-flow-btn').click();");
+            waitFor(app, """
+                    document.getElementById('deck-view').hidden &&
+                    !document.getElementById('flow-view').hidden &&
+                    document.getElementById('view-flow-btn').getAttribute('aria-selected') === 'true' &&
+                    document.querySelectorAll('.flow-node').length === 6 &&
+                    document.querySelectorAll('.flow-edge[marker-end="url(#flow-arrow)"]').length === 3
+                    """);
+            assertEquals("true", evaluate(app, """
+                    const steps = document.getElementById('flow-steps');
+                    const levels = [...steps.children];
+                    const [source, target] = ['b-42', 'a-42'].map(uid =>
+                        [...steps.querySelectorAll('.flow-node')].find(node => JSON.parse(node.dataset.flowKey)[1] === uid));
+                    return levels.length === 3 &&
+                        getComputedStyle(document.getElementById('flow-svg')).display !== 'none' &&
+                        source.getBoundingClientRect().bottom < target.getBoundingClientRect().top &&
+                        !document.querySelector('.flow-lane') &&
+                        document.querySelectorAll('#flow-unlinked .flow-node').length === 1;
+                    """));
+            evaluate(app, "document.getElementById('flow-handoffs-only').click();");
+            waitFor(app, "document.getElementById('flow-unlinked').hidden && document.querySelectorAll('.flow-node').length === 5");
+            evaluate(app, "document.getElementById('flow-handoffs-only').click();");
+            evaluate(app, "document.querySelector('.flow-node').click();");
+            waitFor(app, "document.querySelector('#detail-panel[open] #detail h3') !== null");
+            evaluate(app, "document.getElementById('detail-close').click();");
+            waitFor(app, "document.activeElement.matches('.flow-node')");
+            evaluate(app, "document.getElementById('view-deck-btn').click();");
+            waitFor(app, "!document.getElementById('deck-view').hidden && document.getElementById('flow-view').hidden");
+        }
+    }
+
+    @Test
+    public void remoteModeRejectsInvalidLinkAndPublicEndpoint() throws InterruptedException {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(app, "!!window.OrcaAndroidTransport && !document.getElementById('mode-switch').hidden");
+            evaluate(app, "document.getElementById('mode-switch').click();");
+            waitFor(app, "location.search === '?mode=remote' && !document.getElementById('remote-connect').hidden");
+            evaluate(app, """
+                    document.getElementById('pair-code').value = 'invalid';
+                    document.getElementById('pair-submit').click();
+                    """);
+            waitFor(app, "document.getElementById('pair-feedback').textContent.includes('런타임 페어링 링크')");
+            evaluate(app, """
+                    const bridge = window.OrcaAndroidTransport;
+                    bridge.onmessage = ({data}) => { window.bridgeVerdict = JSON.parse(data).kind; };
+                    bridge.postMessage(JSON.stringify({
+                      kind: 'open', id: '00000000-0000-4000-8000-000000000000',
+                      endpoint: 'ws://203.0.113.1:6768/'
+                    }));
+                    """);
+            waitFor(app, "window.bridgeVerdict === 'failed'");
+        }
+    }
+
+    @Test
+    public void storesPairingEncryptedAndReopensRemoteMode() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var settings = context.getSharedPreferences("orca_pairing", Context.MODE_PRIVATE);
+        String fixture = "synthetic-android-pairing-sample";
+        try {
+            AndroidPairingStore store = new AndroidPairingStore(context);
+            assertTrue(store.save(fixture));
+            assertFalse(settings.getString("credential", "").contains(fixture));
+            assertEquals(fixture, new AndroidPairingStore(context).load());
+            try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+                waitFor(app, "location.search === '?mode=remote' && !document.getElementById('remote-connect').hidden");
+            }
+            assertTrue(store.clear());
+            assertFalse(store.hasCredential());
+        } finally {
+            settings.edit().remove("credential").commit();
+        }
+    }
+
+    @Test
+    public void usbModeSwitchesCleanlyAndRejectsNonLoopbackFetch() throws InterruptedException {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            openUsbMode(app);
+            evaluate(app, """
+                    const bridge = window.OrcaAndroidTransport;
+                    bridge.onmessage = ({data}) => { window.usbVerdict = JSON.parse(data).kind; };
+                    bridge.postMessage(JSON.stringify({
+                      kind: 'usbFetch',
+                      id: '00000000-0000-4000-8000-000000000001',
+                      method: 'GET',
+                      url: 'http://203.0.113.1:18765/api/health'
+                    }));
+                    """);
+            waitFor(app, "window.usbVerdict === 'failed'");
+        }
+    }
+
+    @Test
+    public void manuallyConnectsAndReconnectsToUsbBridge() throws InterruptedException {
+        String token = InstrumentationRegistry.getArguments().getString("usbTestToken");
+        assertTrue("Start the token-protected demo USB bridge before running this test", token != null && !token.isEmpty());
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            openUsbMode(app);
+            connectUsbBridge(app, token);
+            evaluate(app, "document.getElementById('disconnect-button').click();");
+            waitFor(app, """
+                    !document.getElementById('usb-connect').hidden &&
+                    document.getElementById('remote-connect').hidden &&
+                    document.getElementById('workspace-shell').hidden &&
+                    document.querySelectorAll('.item-row').length === 0
+                    """);
+            connectUsbBridge(app, token);
+        }
+    }
+
+    private static void openUsbMode(ActivityScenario<MainActivity> app) throws InterruptedException {
+        waitFor(app, "!!window.OrcaAndroidTransport && !document.getElementById('usb-mode-switch').hidden");
+        evaluate(app, "document.getElementById('usb-mode-switch').click();");
+        waitFor(app, """
+                location.search === '?mode=usb' &&
+                !document.getElementById('usb-connect').hidden &&
+                !document.getElementById('usb-submit').disabled
+                """);
+    }
+
+    private static void connectUsbBridge(ActivityScenario<MainActivity> app, String token) throws InterruptedException {
+        evaluate(app, "document.getElementById('usb-token').value = " + JSONObject.quote(token) + ";"
+                + "document.getElementById('usb-submit').click();");
+        waitFor(app, """
+                !document.getElementById('workspace-shell').hidden &&
+                document.getElementById('demo-badge').textContent.includes('USB') &&
+                document.querySelectorAll('.item-row').length === 6
+                """);
+    }
+
+    private static void waitFor(ActivityScenario<MainActivity> app, String condition) throws InterruptedException {
+        long deadline = SystemClock.elapsedRealtime() + 20000;
+        do {
+            if ("true".equals(evaluate(app, "return (" + condition + ");"))) return;
+            Thread.sleep(250);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        fail("Android Widget demo did not reach the expected state: " + condition);
+    }
+
+    private static String evaluate(ActivityScenario<MainActivity> app, String script) throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<String> result = new AtomicReference<>();
+        app.onActivity(activity -> {
+            WebView view = activity.findViewById(R.id.widget_webview);
+            view.evaluateJavascript("(() => {" + script + "})()", value -> {
+                result.set(value);
+                done.countDown();
+            });
+        });
+        assertTrue("Widget WebView did not respond", done.await(5, TimeUnit.SECONDS));
+        return result.get();
+    }
+}

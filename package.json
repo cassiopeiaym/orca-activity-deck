@@ -1,0 +1,33 @@
+{
+  "name": "orca-bot-widget",
+  "version": "0.1.3",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "node apps/web/scripts/build-web.mjs && esbuild packages/core/test/*.test.ts apps/desktop/test/*.test.ts apps/android/test/*.test.ts apps/web/test/*.test.ts apps/usb-bridge/test/*.test.ts --bundle --platform=node --format=cjs --outdir=.test-dist --log-level=warning && node --test .test-dist/apps/desktop/test/*.test.js .test-dist/apps/android/test/*.test.js .test-dist/apps/web/test/*.test.js .test-dist/apps/usb-bridge/test/*.test.js .test-dist/packages/core/test/*.test.js",
+    "build": "npm run typecheck && npm run build:desktop && npm run build:web && npm run build:bridge",
+    "typecheck": "tsc -p apps/desktop/tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit && tsc -p apps/usb-bridge/tsconfig.json --noEmit",
+    "build:desktop": "esbuild apps/desktop/src/main.ts --bundle --platform=node --format=cjs --external:electron --outfile=apps/desktop/dist/main.cjs && esbuild apps/desktop/src/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=apps/desktop/dist/preload.cjs && esbuild apps/desktop/src/renderer.ts --bundle --platform=browser --format=iife --outfile=apps/desktop/dist/renderer.js && node apps/desktop/scripts/copy-assets.cjs",
+    "build:web": "node apps/web/scripts/build-web.mjs",
+    "build:bridge": "esbuild apps/usb-bridge/src/cli.ts --bundle --platform=node --target=node22 --format=cjs --outfile=apps/usb-bridge/dist/bridge.cjs",
+    "bridge:usb": "npm run build:bridge && node apps/usb-bridge/dist/bridge.cjs",
+    "bridge:adb": "node apps/usb-bridge/scripts/adb-reverse.mjs",
+    "web:gen-cert": "node apps/web/scripts/gen-cert.mjs",
+    "web:hash-password": "node apps/web/scripts/hash-password.mjs",
+    "web:start": "npm run build:web && node apps/web/dist/server.cjs",
+    "diagnose": "node scripts/diagnose-connection.mjs",
+    "dev": "npm run build && electron apps/desktop",
+    "package:android": "node apps/android/scripts/build-release.mjs",
+    "package:desktop": "npm run build && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

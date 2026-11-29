@@ -1,0 +1,82 @@
+name: Windows desktop installers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-desktop.yml
+      - apps/desktop/**
+      - packages/**
+      - electron-builder.yml
+      - package.json
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-desktop.yml
+      - apps/desktop/**
+      - packages/**
+      - electron-builder.yml
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          architecture: ${{ matrix.arch }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:desktop -- --win --${{ matrix.arch }}
+      - name: Install and exercise the demo
+        shell: pwsh
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          ORCA_WIDGET_MODE: demo
+          ORCA_SMOKE_TEST: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item "release/*-windows-$env:TARGET_ARCH-setup.exe"
+          if (@($installer).Count -ne 1) { throw 'Expected a single installer' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'orca-widget-install'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$installDir" -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "Installer exit code $($install.ExitCode)" }
+          $exe = Join-Path $installDir 'Orca Bot Widget.exe'
+          if (!(Test-Path -LiteralPath $exe)) { throw "Installed executable missing at $exe" }
+          $app = Start-Process -FilePath $exe -PassThru
+          if (!$app.WaitForExit(45000)) {
+            $app.Kill($true)
+            throw 'Installed demo did not finish'
+          }
+          if ($app.ExitCode -ne 0) { throw "Installed demo exit code $($app.ExitCode)" }
+          Write-Host 'Installed Electron demo completed successfully.'
+          $checksum = Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256
+          "$($checksum.Hash.ToLowerInvariant())  $($installer.Name)" |
+            Set-Content -Encoding ASCII -Path release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: orca-bot-widget-windows-${{ matrix.arch }}
+          path: |
+            release/*-windows-*-setup.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

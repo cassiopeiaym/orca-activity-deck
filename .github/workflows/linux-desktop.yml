@@ -1,0 +1,78 @@
+name: Linux desktop installers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/linux-desktop.yml
+      - apps/desktop/**
+      - packages/**
+      - electron-builder.yml
+      - package.json
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/linux-desktop.yml
+      - apps/desktop/**
+      - packages/**
+      - electron-builder.yml
+      - package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Ubuntu ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:desktop -- --linux --${{ matrix.arch }}
+      - name: Install DEB and exercise the demo in Xvfb
+        env:
+          ORCA_WIDGET_MODE: demo
+          ORCA_SMOKE_TEST: '1'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debs=(release/*-linux-*.deb)
+          if (( ${#debs[@]} != 1 )); then
+            echo "Expected a single DEB package, found ${#debs[@]}"
+            ls -la release/
+            exit 1
+          fi
+          deb="${debs[0]}"
+          sudo apt-get update
+          sudo apt-get install -y xvfb "./$deb"
+          bin=$(command -v orca-bot-widget || echo "/opt/Orca Bot Widget/orca-bot-widget")
+          test -x "$bin"
+          ls -l "/opt/Orca Bot Widget/chrome-sandbox" || true
+          timeout 45s xvfb-run -a "$bin" | tee "$RUNNER_TEMP/linux-smoke.log"
+          grep -F 'ELECTRON_SMOKE_OK' "$RUNNER_TEMP/linux-smoke.log"
+          (cd release && sha256sum "$(basename "$deb")" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: orca-bot-widget-linux-${{ matrix.arch }}
+          path: |
+            release/*-linux-*.deb
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
