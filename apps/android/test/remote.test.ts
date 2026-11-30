@@ -370,7 +370,7 @@ test('Android pairing restores its credential and submits a supported owner choi
     scope: 'runtime'
   });
 
-  const initial = await pairAndroid(link, runtime.dial);
+  const initial = await pairAndroid(link.replace('orca://pair?', 'ORCA://PAIR?'), runtime.dial);
   assert.equal(initial.address, '100.64.1.20:6768');
   assert.deepEqual(
     runtime.calls.map(c => c.method),

@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, feat/orca-bot-widget-mvp, feat/android-remote-guide, feat/usb-bridge-tailscale-guides, feat/launchpad-dark-neon-ui]
+    branches: [main]
     paths:
       - .github/workflows/android-apk.yml
       - apps/android/**

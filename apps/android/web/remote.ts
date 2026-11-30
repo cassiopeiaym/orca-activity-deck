@@ -139,7 +139,13 @@ function callRuntime(dial: Dial, offer: PairingOffer, method: string, params?: o
 }
 
 export async function pairAndroid(code: string, dial: Dial, restoring = false, endpointOverride?: string) {
-  const offer = parsePairingCode(code);
+  let payload = code.trim();
+  // Decode the link in the WebView before handing the encoded offer to the runtime parser.
+  if (/^orca:\/\/pair\/?(?=[?#]|$)/i.test(payload)) {
+    const link = new URL(payload);
+    payload = link.searchParams.get('code') || link.hash.slice(1);
+  }
+  const offer = parsePairingCode(payload);
   if (offer?.scope !== 'runtime') {
     const bare = diagnoseBareAddress(code);
     if (bare) {
