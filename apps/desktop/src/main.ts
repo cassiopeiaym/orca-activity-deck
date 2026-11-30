@@ -210,6 +210,7 @@ async function createWindow(): Promise<void> {
         await wait(() => document.querySelectorAll('[data-item-key]').length === 1);
         document.querySelector('[data-item-key]').click();
         await wait(() => !!document.querySelector('input[name="choice"]'));
+        if (document.getElementById('item-status-form')) throw Error('An open question should only show reply controls');
         document.querySelector('input[name="choice"]').click(); document.querySelector('#detail form button[type="submit"]').click();
         await wait(() => document.getElementById('notice').textContent.includes('Demo change confirmed') && document.querySelectorAll('[data-item-key]').length === 0);
         return { title: document.title, settingsBrand: document.getElementById('settings-eyebrow').textContent, badge: document.getElementById('demo-badge')?.textContent, guideReady, dialogFocused, focusRestored, initial, filtered, remaining: document.querySelectorAll('[data-item-key]').length, answered: document.getElementById('detail').textContent.includes('In progress'), api: typeof window.orcaDemo?.listBots };

@@ -36,17 +36,13 @@ Open a Needs You Item, choose an option, and select **Submit Reply**. Orca must 
 
 ### Enable Android USB replies on Ubuntu
 
-1. Issue a one-time runtime pairing link on the Orca host using **Settings → Remote Orca Servers** or its Orca pairing CLI. Save it in a file readable only by the Ubuntu bridge user.
-2. In `~/.config/orca-usb-bridge/bridge.env`, set the following values. Use an absolute path to the link file and a private bridge token generated with `openssl rand -hex 32`. Use file permissions `600` for both files.
+The **Local Orca** bridge mode reads Items. The **Orca Replies** bridge mode lets the phone answer supported questions over the same USB cable.
 
-   ```text
-   ORCA_BRIDGE_PAIRING_FILE=/home/YOUR_USER/.config/orca-usb-bridge/pairing-link
-   ORCA_BRIDGE_ENABLE_REPLIES=1
-   ORCA_BRIDGE_TOKEN=YOUR_GENERATED_TOKEN
-   ```
+1. In the Orca app on Ubuntu, open **Settings → Remote Orca Servers** and issue a runtime pairing link. Select **This computer only** when available for Orca running on the USB host.
+2. Open **Orca Activity Deck USB Bridge**, select **Set up Orca replies** (`Orca 응답 설정`), and paste the link. The bridge pairs to Orca and displays a USB token. Choose **Orca Replies** (`Orca · 응답`) and connect the selected phone.
+3. In the Android app, open **USB Bridge**, enter the token shown on Ubuntu, and reconnect. Open the Item, select a reply, and choose **Submit Reply**. The stored Ubuntu credential and token are reused on later connections.
 
-3. Choose **Paired Orca** in the Ubuntu USB Bridge launcher or run `orca-usb-bridge connect --mode remote`. The first connection saves the device credential in the bridge user's `owner-session` file for later restarts.
-4. Open **USB Bridge** in the Android app and enter the same bridge token. Use **Submit Reply** inside the Item. The host option enables replies only.
+To set this up over SSH, run `orca-usb-bridge setup-owner`, paste the runtime link, and press Enter. Copy the returned token privately and run `orca-usb-bridge connect --mode owner`. Run `orca-usb-bridge owner-token` to show the saved token again.
 
 ## License
 

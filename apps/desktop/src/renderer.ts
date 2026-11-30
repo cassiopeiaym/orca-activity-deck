@@ -570,9 +570,17 @@ function renderReply(item: Item, locked: boolean, pending: boolean): HTMLElement
     options.append(card);
   }
   if (!canSubmit) {
-    const key = mode === 'usb' && question.kind === 'single' && item.status === 'needs_you'
-      ? 'detail.usbReadOnlyPrompt' : 'detail.readOnlyPrompt';
-    group.append(node('p', 'hint', t(key)));
+    const hint = question.kind !== 'single' ? 'detail.unsupportedPrompt'
+      : mode === 'usb' ? 'detail.usbReadOnlyPrompt'
+      : mode === 'live' ? 'detail.localReadOnlyPrompt'
+      : connection.readOnly ? 'detail.connectionReadOnlyPrompt' : 'detail.readOnlyPrompt';
+    group.append(node('p', 'hint', t(hint)));
+    if (hint === 'detail.localReadOnlyPrompt') {
+      const connect = node('button', 'secondary', t('action.openRemote')) as HTMLButtonElement;
+      connect.type = 'button';
+      connect.addEventListener('click', () => modeSwitch.click());
+      group.append(connect);
+    }
     return group;
   }
   submit.disabled = locked || pending || !options.querySelector('input:checked');
@@ -642,7 +650,8 @@ function renderDetail(state: ViewState): void {
   if (item.waitingNote) detailEl.append(node('p', 'waiting-note', t('detail.waitingReason', { note: item.waitingNote })));
   if (usbInterrupted) detailEl.append(node('p', 'hint', t('desc.usbReconnecting')));
   else if (locked && !pending) detailEl.append(node('p', 'hint', t('detail.locked')));
-  if (item.capabilities.changeItemStatus && item.allowedTransitions.length) {
+  if (item.capabilities.changeItemStatus && item.allowedTransitions.length &&
+      (item.status !== 'needs_you' || !item.question)) {
     detailEl.append(statusForm(item, locked));
   }
   if (item.demo && item.status === 'closed') detailEl.append(node('p', 'hint', t('detail.closedDemo')));

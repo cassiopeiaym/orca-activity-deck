@@ -3,6 +3,8 @@ import contextlib
 import fcntl
 import json
 import os
+import re
+import secrets
 import shutil
 import signal
 import socket
@@ -18,7 +20,7 @@ from pathlib import Path
 PORT = 18765
 ADDRESS = f"tcp:{PORT}"
 SERVICE = "orca-usb-bridge.service"
-MODES = ("demo", "live", "remote")
+MODES = ("demo", "live", "owner", "remote")
 INSTALL_DIR = Path(__file__).resolve().parent
 
 
@@ -33,9 +35,9 @@ class Device:
     transport: str
 
 
-def run(command, timeout, check=True):
+def run(command, timeout, check=True, input_text=None):
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(command, input=input_text, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise BridgeError(f"{command[0]} could not complete: {error}") from error
     if check and result.returncode:
@@ -175,6 +177,47 @@ def config_path():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "orca-usb-bridge" / "config.json"
 
 
+def owner_access_path(config):
+    return config.with_name("owner-access.json")
+
+
+def configure_owner(config, pairing_link):
+    link = pairing_link.strip()
+    if len(link) > 8192 or not re.fullmatch(r"orca://pair\?code=[A-Za-z0-9_-]+", link):
+        raise BridgeError("Paste an Orca runtime pairing link from the Ubuntu host's Orca settings.")
+    with control_lock(config):
+        credential = run([INSTALL_DIR / "node", INSTALL_DIR / "bridge.cjs", "--pair-owner"],
+                         timeout=30, input_text=link)
+        previous = read_json(owner_access_path(config), {})
+        access = {"token": previous.get("token") or secrets.token_hex(32),
+                  "session": secrets.token_hex(16), "credential": credential}
+        write_json(owner_access_path(config), access)
+        return access
+
+
+def owner_access(config):
+    access = read_json(owner_access_path(config))
+    if not isinstance(access, dict) or not all(isinstance(access.get(key), str) and access[key]
+                                              for key in ("token", "credential", "session")):
+        raise BridgeError("Set up owner replies with the launcher or 'orca-usb-bridge setup-owner' first.")
+    return access
+
+
+def bridge_environment(config, mode, inherited):
+    environment = {**inherited, "ORCA_BRIDGE_MODE": "remote" if mode == "owner" else mode,
+                   "ORCA_BRIDGE_PORT": str(PORT), "ORCA_BRIDGE_ENABLE_WRITES": "0"}
+    if mode == "owner":
+        access = owner_access(config)
+        environment.update(ORCA_BRIDGE_OWNER_ACCESS_FILE=str(owner_access_path(config)),
+                           ORCA_BRIDGE_TOKEN=access["token"], ORCA_BRIDGE_ENABLE_REPLIES="1")
+    elif mode == "remote":
+        environment.setdefault("ORCA_BRIDGE_CREDENTIAL_FILE", str(config.with_name("owner-session")))
+    else:
+        environment.pop("ORCA_BRIDGE_PAIRING_CODE", None)
+        environment.pop("ORCA_BRIDGE_PAIRING_FILE", None)
+    return environment
+
+
 def service_status():
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     return read_json(runtime / "orca-usb-bridge" / "status.json", {"status": "stopped"})
@@ -182,10 +225,12 @@ def service_status():
 
 def connect(config, serial, mode):
     if mode not in MODES:
-        raise BridgeError("Choose demo, live, or paired Orca mode.")
+        raise BridgeError("Choose demo, live, owner, or paired Orca mode.")
     with control_lock(config):
         serial = select_device(usb_devices(), serial).serial
         requested = {"serial": serial, "mode": mode}
+        if mode == "owner":
+            requested["setup"] = owner_access(config)["session"]
         previous = read_json(config)
         active = systemctl("is-active", check=False) == "active"
         if active and previous == requested:
@@ -230,9 +275,9 @@ def notify_ready():
             notifier.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
 
 
-def wait_for_bridge(process, mode, stop):
+def wait_for_bridge(process, mode, token, stop):
     headers = {}
-    if token := os.environ.get("ORCA_BRIDGE_TOKEN"):
+    if token:
         headers["X-Orca-Bridge-Token"] = token
     request = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/health", headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -252,7 +297,8 @@ def wait_for_bridge(process, mode, stop):
 
 
 def serve():
-    config = read_json(config_path())
+    config_file = config_path()
+    config = read_json(config_file)
     if not isinstance(config, dict) or not isinstance(config.get("serial"), str) or config.get("mode") not in MODES:
         raise BridgeError("Configure a USB device with 'orca-usb-bridge connect' first.")
     mode = config["mode"]
@@ -270,21 +316,16 @@ def serve():
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    environment = {**os.environ, "ORCA_BRIDGE_MODE": mode, "ORCA_BRIDGE_PORT": str(PORT), "ORCA_BRIDGE_ENABLE_WRITES": "0"}
-    if mode == "remote":
-        environment.setdefault("ORCA_BRIDGE_CREDENTIAL_FILE", str(config_path().with_name("owner-session")))
-    else:
-        environment.pop("ORCA_BRIDGE_PAIRING_CODE", None)
-        environment.pop("ORCA_BRIDGE_PAIRING_FILE", None)
+    environment = bridge_environment(config_file, mode, os.environ)
     process = subprocess.Popen([INSTALL_DIR / "node", INSTALL_DIR / "bridge.cjs"], env=environment)
     forwarding = UsbForwarding(config["serial"])
     try:
-        wait_for_bridge(process, mode, stop)
+        wait_for_bridge(process, environment["ORCA_BRIDGE_MODE"], environment.get("ORCA_BRIDGE_TOKEN"), stop)
         last = None
         while not stop.is_set():
             if process.poll() is not None:
                 raise BridgeError(f"The loopback bridge exited with code {process.returncode}.")
-            state = {**config}
+            state = {"serial": config["serial"], "mode": mode}
             try:
                 state["status"] = forwarding.refresh()
             except BridgeError as error:
@@ -312,6 +353,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("devices", help="List Android devices connected over USB.")
     commands.add_parser("status", help="Show the user service and USB connection status.")
+    commands.add_parser("setup-owner", help="Read an Orca runtime pairing link from stdin and show the phone's USB token.")
+    commands.add_parser("owner-token", help="Show the configured token for the Android app.")
     start = commands.add_parser("connect", help="Start the bridge and configure the selected device.")
     start.add_argument("serial", nargs="?")
     start.add_argument("--mode", choices=MODES, default="demo")
@@ -324,6 +367,10 @@ def main():
                 print(f"{device.serial}\t{device.state}")
         elif args.command == "status":
             print(json.dumps(service_status()))
+        elif args.command == "setup-owner":
+            print(configure_owner(config_path(), sys.stdin.readline(8193))["token"])
+        elif args.command == "owner-token":
+            print(owner_access(config_path())["token"])
         elif args.command == "connect":
             print(json.dumps(connect(config_path(), args.serial, args.mode)))
         elif args.command == "disconnect":

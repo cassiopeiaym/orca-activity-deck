@@ -24,6 +24,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeTrue;
 
 @RunWith(AndroidJUnit4.class)
 public final class WidgetSmokeTest {
@@ -363,6 +364,29 @@ public final class WidgetSmokeTest {
                     document.getElementById('notice').textContent.includes('Demo change confirmed') &&
                     document.querySelector('#detail .status').dataset.status === 'in_progress'
                     """);
+        }
+    }
+
+    @Test
+    public void submitsAReplyToAnOrcaRuntimeThroughUsb() throws InterruptedException {
+        var args = InstrumentationRegistry.getArguments();
+        String token = args.getString("orcaUsbToken");
+        String itemTitle = args.getString("orcaUsbItemTitle");
+        assumeTrue("Requires an isolated Orca runtime with a pending synthetic Item", token != null && itemTitle != null);
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            openUsbMode(app);
+            evaluate(app, "document.getElementById('usb-token').value = " + JSONObject.quote(token) + ";"
+                    + "document.getElementById('usb-submit').click();");
+            String item = "[...document.querySelectorAll('.item-row[data-status=needs_you]')]"
+                    + ".find(row => row.textContent.includes(" + JSONObject.quote(itemTitle) + "))";
+            waitFor(app, "!!(" + item + ")");
+            evaluate(app, item + ".click();");
+            waitFor(app, "!!document.querySelector('.reply-submit:disabled')");
+            assertEquals("true", evaluate(app, "return !document.getElementById('item-status-form');"));
+            evaluate(app, "document.querySelector('.reply-options input[name=choice]').click();");
+            waitFor(app, "!!document.querySelector('.reply-submit:not([disabled])')");
+            evaluate(app, "document.querySelector('.reply-submit').click();");
+            waitFor(app, "document.querySelector('#detail .status').dataset.status === 'in_progress'");
         }
     }
 

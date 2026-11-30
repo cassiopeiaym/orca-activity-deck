@@ -5,7 +5,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
-from bridge_host import BridgeError, config_path, connect, disconnect, service_status, usb_devices
+from bridge_host import BridgeError, config_path, configure_owner, connect, disconnect, owner_access, owner_access_path, service_status, usb_devices
 
 STATE_LABELS = {
     "stopped": "중지됨",
@@ -40,7 +40,8 @@ class BridgeWindow(Gtk.Window):
         self.mode = Gtk.ComboBoxText()
         self.mode.append("demo", "데모")
         self.mode.append("live", "Ubuntu의 Orca · 조회")
-        self.mode.append("remote", "페어링된 Orca · 응답")
+        self.mode.append("owner", "Orca · 응답")
+        self.mode.append("remote", "페어링된 Orca · 수동 설정")
         self.mode.set_active_id("demo")
         content.pack_start(self.mode, False, False, 0)
 
@@ -50,11 +51,14 @@ class BridgeWindow(Gtk.Window):
         self.start.connect("clicked", self.start_bridge)
         self.stop = Gtk.Button(label="중지")
         self.stop.connect("clicked", lambda *_: self.refresh(lambda: disconnect(config_path())))
+        self.owner_setup = Gtk.Button(label="Orca 응답 설정")
+        self.owner_setup.connect("clicked", self.setup_owner)
         actions.pack_start(self.start, False, False, 0)
         actions.pack_start(self.stop, False, False, 0)
+        actions.pack_start(self.owner_setup, False, False, 0)
         content.pack_start(actions, False, False, 0)
         hint = Gtk.Label(
-            label="폰에서 USB 디버깅을 승인한 뒤 연결하세요. 실제 응답은 호스트에서 Orca 페어링과 브리지 토큰을 설정해야 합니다.",
+            label="Orca에 응답하려면 ‘Orca 응답 설정’에서 이 컴퓨터의 Orca를 연결하세요. 폰에는 브리지 토큰만 입력하면 됩니다.",
             xalign=0,
         )
         hint.set_line_wrap(True)
@@ -70,6 +74,53 @@ class BridgeWindow(Gtk.Window):
     def update_buttons(self, *_):
         self.start.set_sensitive(not self.busy and self.devices.get_active_id() is not None)
         self.stop.set_sensitive(not self.busy and self.current_status != "stopped")
+        self.owner_setup.set_sensitive(not self.busy)
+
+    def show_owner_token(self, token):
+        dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO,
+                                   buttons=Gtk.ButtonsType.CLOSE, text="Android에 입력할 USB 브리지 토큰")
+        dialog.format_secondary_text("Android 앱의 USB 브리지 설정에 아래 토큰을 붙여 넣으세요.")
+        entry = Gtk.Entry(text=token, editable=False, width_chars=42)
+        dialog.get_message_area().pack_start(entry, False, False, 0)
+        dialog.show_all()
+        entry.grab_focus()
+        entry.select_region(0, -1)
+        dialog.run()
+        dialog.destroy()
+        return False
+
+    def setup_owner(self, *_):
+        config = config_path()
+        dialog = Gtk.Dialog(title="Orca 응답 설정", transient_for=self, modal=True)
+        dialog.add_button("취소", Gtk.ResponseType.CANCEL)
+        if owner_access_path(config).is_file():
+            dialog.add_button("저장한 토큰 보기", Gtk.ResponseType.APPLY)
+        dialog.add_button("Orca 연결", Gtk.ResponseType.OK)
+        box = dialog.get_content_area()
+        box.set_spacing(10)
+        box.set_border_width(12)
+        hint = Gtk.Label(label="Ubuntu의 Orca에서 Settings → Remote Orca Servers로 이동해 런타임 연결 링크를 발급하세요. 같은 컴퓨터용 연결을 선택할 수 있습니다.", xalign=0)
+        hint.set_line_wrap(True)
+        hint.set_max_width_chars(54)
+        entry = Gtk.Entry(placeholder_text="orca://pair?code=…", visibility=False, activates_default=True)
+        box.pack_start(hint, False, False, 0)
+        box.pack_start(entry, False, False, 0)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        dialog.show_all()
+        result = dialog.run()
+        link = entry.get_text()
+        dialog.destroy()
+        if result == Gtk.ResponseType.OK:
+            def save():
+                access = configure_owner(config, link)
+                GLib.idle_add(self.owner_ready, access["token"])
+            self.refresh(save)
+        elif result == Gtk.ResponseType.APPLY:
+            self.show_owner_token(owner_access(config)["token"])
+
+    def owner_ready(self, token):
+        self.mode.set_active_id("owner")
+        return self.show_owner_token(token)
 
     def start_bridge(self, *_):
         serial = self.devices.get_active_id()

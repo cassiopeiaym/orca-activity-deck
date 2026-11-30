@@ -1,6 +1,6 @@
 {
   "name": "@orca/usb-bridge",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Loopback-only host USB bridge for Android Orca Activity Deck over adb reverse."
 }

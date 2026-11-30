@@ -5,6 +5,12 @@ import { startUsbBridge, type BridgeMode } from './server.ts';
 import { connectWithPairingCode } from '../../../packages/orca-adapter/src/index.ts';
 
 async function main(): Promise<void> {
+  if (process.argv[2] === '--pair-owner') {
+    const connected = await connectWithPairingCode(readFileSync(0, 'utf8').trim());
+    if (!connected.adapter.canReply) throw new Error('This Orca runtime does not support owner replies.');
+    process.stdout.write(connected.savedCode);
+    return;
+  }
   const modeEnv = process.env.ORCA_BRIDGE_MODE ?? 'demo';
   if (modeEnv !== 'demo' && modeEnv !== 'live' && modeEnv !== 'remote') {
     throw new Error(`Unsupported ORCA_BRIDGE_MODE: ${modeEnv}`);
@@ -12,11 +18,16 @@ async function main(): Promise<void> {
   const mode: BridgeMode = modeEnv;
   const port = Number(process.env.ORCA_BRIDGE_PORT ?? '18765');
   const credentialFile = mode === 'remote' ? process.env.ORCA_BRIDGE_CREDENTIAL_FILE : undefined;
-  const restoring = !!credentialFile && existsSync(credentialFile);
-  const offerFile = restoring ? credentialFile : process.env.ORCA_BRIDGE_PAIRING_FILE;
-  const pairingCode = mode !== 'remote' ? undefined : offerFile
+  const ownerAccessFile = mode === 'remote' ? process.env.ORCA_BRIDGE_OWNER_ACCESS_FILE : undefined;
+  const savedCode = ownerAccessFile
+    ? (JSON.parse(readFileSync(ownerAccessFile, 'utf8')) as { credential: string }).credential
+    : undefined;
+  const hasCredentialFile = !!credentialFile && existsSync(credentialFile);
+  const restoring = !!savedCode || hasCredentialFile;
+  const offerFile = hasCredentialFile ? credentialFile : process.env.ORCA_BRIDGE_PAIRING_FILE;
+  const pairingCode = mode !== 'remote' ? undefined : savedCode || (offerFile
     ? readFileSync(offerFile, 'utf8').trim()
-    : process.env.ORCA_BRIDGE_PAIRING_CODE;
+    : process.env.ORCA_BRIDGE_PAIRING_CODE);
 
   const running = await startUsbBridge({
     host: '127.0.0.1',

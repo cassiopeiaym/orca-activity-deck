@@ -9,6 +9,27 @@ import bridge_host as host
 
 
 class UsbControlTests(unittest.TestCase):
+    def test_configured_owner_mode_enables_replies_with_a_reusable_private_token(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(host, "run", side_effect=["first-credential", "second-credential"]):
+            config = Path(folder) / "config.json"
+            first = host.configure_owner(config, "orca://pair?code=firstfixture")
+            second = host.configure_owner(config, "orca://pair?code=secondfixture")
+            environment = host.bridge_environment(config, "owner", {"ORCA_BRIDGE_ENABLE_WRITES": "1"})
+            self.assertEqual(first["token"], second["token"])
+            self.assertNotEqual(first["session"], second["session"])
+            self.assertEqual(host.owner_access_path(config).stat().st_mode & 0o777, 0o600)
+            self.assertEqual(environment["ORCA_BRIDGE_MODE"], "remote")
+            self.assertEqual(environment["ORCA_BRIDGE_ENABLE_REPLIES"], "1")
+            self.assertEqual(environment["ORCA_BRIDGE_ENABLE_WRITES"], "0")
+            self.assertEqual(environment["ORCA_BRIDGE_TOKEN"], second["token"])
+            self.assertEqual(environment["ORCA_BRIDGE_OWNER_ACCESS_FILE"], str(host.owner_access_path(config)))
+            self.assertEqual(second["credential"], "second-credential")
+            self.assertNotIn("ORCA_BRIDGE_TOKEN", host.bridge_environment(config, "live", {}))
+            with self.assertRaisesRegex(host.BridgeError, "runtime pairing link"):
+                host.configure_owner(config, "100.64.1.2:6768")
+            self.assertEqual(host.read_json(host.owner_access_path(config)), second)
+
     def test_lists_usb_device_and_permissions_without_wifi_or_emulator(self):
         rows = host.parse_devices("""List of devices attached
 phone-1 device usb:1-2 product:demo transport_id:9
