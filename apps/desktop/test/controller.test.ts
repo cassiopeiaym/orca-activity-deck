@@ -130,6 +130,30 @@ test('older detail response cannot replace a newer selected item', async () => {
   assert.equal(controller.state.detail?.itemUid, 'b-42');
 });
 
+test('a failed detail lookup keeps the new card selected and can retry its exact Bot and Item', async () => {
+  class FailingDetailAdapter extends DemoAdapter {
+    failed = false;
+    override getItem(ref: Parameters<DemoAdapter['getItem']>[0]) {
+      if (ref.itemUid === 'b-42' && !this.failed) {
+        this.failed = true;
+        return Promise.reject(new Error('interrupted detail read'));
+      }
+      return super.getItem(ref);
+    }
+  }
+
+  const controller = new Controller(new FailingDetailAdapter());
+  await controller.select('bot-a', 'a-42');
+  await assert.rejects(controller.select('bot-b', 'b-42'), /interrupted detail read/);
+  assert.equal(controller.state.detail, null);
+  assert.deepEqual(controller.state.detailRef, { botId: 'bot-b', itemUid: 'b-42' });
+  const ref = controller.state.detailRef!;
+  const detail = await controller.select(ref.botId, ref.itemUid);
+  assert.equal(detail.botId, 'bot-b');
+  assert.equal(controller.state.detail, detail);
+  assert.equal(controller.state.detailError, '');
+});
+
 test('partial Bot failure keeps successful Bot data and marks count partial', async () => {
   const adapter = new DemoAdapter();
   const controller = new Controller({ listBots: () => adapter.listBots(), listItems: q => q.botId === 'bot-b' ? Promise.reject(Error('offline bot-b')) : adapter.listItems(q), getItem: q => adapter.getItem(q), submitChoice: r => adapter.submitChoice(r), changeItemStatus: r => adapter.changeItemStatus(r) });

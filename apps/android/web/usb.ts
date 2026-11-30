@@ -24,6 +24,7 @@ export type UsbHealth = {
   writesEnabled: boolean;
   address: string;
 };
+class UsbTransportError extends Error {}
 
 export function validateUsbPort(portInput: string | number): number {
   const port = typeof portInput === 'number' ? portInput : Number(String(portInput).trim());
@@ -48,14 +49,18 @@ export class UsbBridgeAdapter implements ItemPort {
   private async requestJson<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: object): Promise<T> {
     let res: UsbFetchResult;
     try {
-      res = await this.usbFetch({
+      const request = {
         url: `${this.baseUrl}${path}`,
         method,
         ...(body ? { body: JSON.stringify(body) } : {}),
         ...(this.token ? { token: this.token } : {})
+      };
+      res = await this.usbFetch(request).catch(error => {
+        if (method === 'GET' && path !== '/api/health') return this.usbFetch(request);
+        throw error;
       });
     } catch {
-      throw new Error(
+      throw new UsbTransportError(
         `USB 브리지(127.0.0.1:${this.port})에 연결할 수 없습니다. USB 케이블, 호스트의 'npm run bridge:usb' 및 'npm run bridge:adb -- ${this.port}' 실행 상태를 확인하세요.`
       );
     }
@@ -75,7 +80,11 @@ export class UsbBridgeAdapter implements ItemPort {
   }
 
   async checkHealth(): Promise<UsbHealth> {
-    return this.requestJson<UsbHealth>('/api/health');
+    const health = await this.requestJson<UsbHealth>('/api/health');
+    if (health?.ok !== true || typeof health.address !== 'string' || !health.address.trim()) {
+      throw new Error('USB bridge health response is invalid.');
+    }
+    return health;
   }
 
   async listBots(): Promise<Bot[]> {
@@ -95,10 +104,19 @@ export class UsbBridgeAdapter implements ItemPort {
   }
 
   async submitChoice(request: ChoiceRequest): Promise<MutationResult> {
-    return this.requestJson<MutationResult>('/api/choice', 'POST', request);
+    return this.mutate('/api/choice', request);
   }
 
   async changeItemStatus(request: StatusRequest): Promise<MutationResult> {
-    return this.requestJson<MutationResult>('/api/status', 'POST', request);
+    return this.mutate('/api/status', request);
+  }
+
+  private async mutate(path: string, request: ChoiceRequest | StatusRequest): Promise<MutationResult> {
+    try {
+      return await this.requestJson<MutationResult>(path, 'POST', request);
+    } catch (error) {
+      if (error instanceof UsbTransportError) return { kind: 'unknown', requestId: request.requestId };
+      throw error;
+    }
   }
 }

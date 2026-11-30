@@ -229,6 +229,8 @@ export async function startUsbBridge(options: UsbBridgeOptions): Promise<Running
   }
 
   const server = createServer((req, res) => {
+    // ADB forwarders can lose their socket while the phone still sees an established connection.
+    res.setHeader('Connection', 'close');
     void handleRequest(req, res).catch(error => {
       if (res.writableEnded) return;
       if (error instanceof BridgeError) {

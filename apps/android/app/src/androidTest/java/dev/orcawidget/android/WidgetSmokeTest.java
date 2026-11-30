@@ -2,6 +2,7 @@ package dev.orcawidget.android;
 
 import android.content.Context;
 import android.os.SystemClock;
+import android.util.Log;
 import android.webkit.WebView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -9,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.json.JSONObject;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -23,12 +25,24 @@ import static org.junit.Assert.fail;
 
 @RunWith(AndroidJUnit4.class)
 public final class WidgetSmokeTest {
+    @Before
+    public void clearUsbSettings() {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        context.getSharedPreferences("orca_app", Context.MODE_PRIVATE).edit().remove("usb_mode").commit();
+        context.getSharedPreferences("orca_usb", Context.MODE_PRIVATE).edit().remove("credential").commit();
+    }
+
     @Test
     public void filtersAndAnswersDemoItem() throws InterruptedException {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6");
             evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();");
             waitFor(app, "!document.getElementById('settings-panel').hidden");
+            evaluate(app, """
+                    document.getElementById('tab-btn-display').click();
+                    document.getElementById('lang-en-btn').click();
+                    document.getElementById('tab-btn-connection').click();
+                    """);
             evaluate(app, "document.querySelector('#connection-guide summary').click();");
             waitFor(app, """
                     document.getElementById('connection-guide').open &&
@@ -160,6 +174,8 @@ public final class WidgetSmokeTest {
             openUsbMode(app);
             waitFor(app, "document.documentElement.lang === 'ko'");
             app.recreate();
+            waitFor(app, "location.search === '?mode=usb' && document.documentElement.lang === 'ko'");
+            evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('mode-switch').click();");
             waitFor(app, "document.querySelectorAll('.item-row').length === 6 && document.documentElement.lang === 'ko'");
             evaluate(app, """
                     document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();
@@ -225,6 +241,30 @@ public final class WidgetSmokeTest {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             openUsbMode(app);
             connectUsbBridge(app, token);
+            app.recreate();
+            waitFor(app, """
+                    location.search === '?mode=usb' &&
+                    document.getElementById('demo-badge').dataset.state === 'connected' &&
+                    document.querySelectorAll('.item-row').length === 6
+                    """);
+            if ("true".equals(InstrumentationRegistry.getArguments().getString("usbLinkCycle"))) {
+                evaluate(app, "document.querySelector('.item-row').click();");
+                waitFor(app, "!!document.querySelector('#detail input[name=choice]')");
+                Log.i("OrcaUsbTest", "remove-reverse");
+                waitFor(app, """
+                        document.getElementById('demo-badge').dataset.state === 'waiting' &&
+                        !document.getElementById('workspace-shell').hidden &&
+                        document.querySelectorAll('.item-row').length === 6 &&
+                        document.querySelector('#detail input[name=choice]').disabled
+                        """);
+                Log.i("OrcaUsbTest", "restore-reverse");
+                waitFor(app, """
+                        document.getElementById('demo-badge').dataset.state === 'connected' &&
+                        document.querySelectorAll('.item-row').length === 6 &&
+                        !!document.querySelector('#detail input[name=choice]:not([disabled])')
+                        """);
+                evaluate(app, "document.getElementById('detail-close').click();");
+            }
             evaluate(app, "document.getElementById('disconnect-button').click();");
             waitFor(app, """
                     !document.getElementById('usb-connect').hidden &&
@@ -232,6 +272,14 @@ public final class WidgetSmokeTest {
                     document.getElementById('workspace-shell').hidden &&
                     document.querySelectorAll('.item-row').length === 0
                     """);
+            app.recreate();
+            waitFor(app, """
+                    location.search === '?mode=usb' &&
+                    !document.getElementById('usb-connect').hidden &&
+                    !document.getElementById('usb-submit').disabled
+                    """);
+            evaluate(app, "window.orcaConnection.status().then(status => { window.usbPaused = status.address === null; });");
+            waitFor(app, "window.usbPaused === true");
             connectUsbBridge(app, token);
         }
     }

@@ -10,6 +10,7 @@ const bridge = (window as typeof window & {OrcaAndroidTransport?: Bridge}).OrcaA
 type NativeEvent =
   | SocketEvent
   | {kind: 'pairing'; value?: string}
+  | {kind: 'usbSettings'; value?: string}
   | {kind: 'usbResult'; value?: string};
 const receivers = new Map<string, (event: NativeEvent) => void>();
 if (bridge) {
@@ -21,7 +22,7 @@ if (bridge) {
 const dial: Dial = (endpoint, receive) => {
   if (!bridge) throw new Error('Android System WebView를 업데이트해 주세요.');
   const id = crypto.randomUUID();
-  receivers.set(id, event => { if (event.kind !== 'pairing' && event.kind !== 'usbResult') receive(event); });
+  receivers.set(id, event => { if (event.kind !== 'pairing' && event.kind !== 'usbSettings' && event.kind !== 'usbResult') receive(event); });
   bridge.postMessage(JSON.stringify({kind: 'open', id, endpoint}));
   return {
     send: value => bridge.postMessage(JSON.stringify({kind: 'send', id, value})),
@@ -36,7 +37,7 @@ const usbFetch: UsbFetch = request => {
   if (!bridge) return Promise.reject(new Error('Android System WebView를 업데이트해 주세요.'));
   return new Promise<UsbFetchResult>((resolve, reject) => {
     const id = crypto.randomUUID();
-    const timeout = setTimeout(() => finish(new Error('USB 브리지 응답 시간이 초과되었습니다.')), 10_000);
+    const timeout = setTimeout(() => finish(new Error('USB 브리지 응답 시간이 초과되었습니다.')), 18_000);
     function finish(error: Error | null, result?: UsbFetchResult) {
       clearTimeout(timeout);
       receivers.delete(id);
@@ -69,8 +70,15 @@ let active: ItemPort | undefined = (remoteMode || usbMode) ? undefined : new Dem
 let address: string | null = null;
 let remembered = false;
 let restoration: Promise<void> | undefined;
+let usbRestoration: Promise<void> | undefined;
+let usbTarget: UsbBridgeAdapter | undefined;
+let usbGeneration = 0;
 
-function pairingStorage(kind: 'loadPairing' | 'savePairing' | 'clearPairing', value?: string): Promise<string | null> {
+function nativeStorage(
+  kind: 'loadPairing' | 'savePairing' | 'clearPairing' | 'loadUsbSettings' | 'saveUsbSettings',
+  value?: string
+): Promise<string | null> {
+  const replyKind = kind.endsWith('UsbSettings') ? 'usbSettings' : 'pairing';
   if (!bridge) return Promise.resolve(null);
   return new Promise(resolve => {
     const id = crypto.randomUUID();
@@ -80,14 +88,14 @@ function pairingStorage(kind: 'loadPairing' | 'savePairing' | 'clearPairing', va
       receivers.delete(id);
       resolve(result);
     }
-    receivers.set(id, event => finish(event.kind === 'pairing' ? event.value ?? null : null));
+    receivers.set(id, event => finish(event.kind === replyKind ? event.value ?? null : null));
     try { bridge.postMessage(JSON.stringify({kind, id, value})); }
     catch { finish(null); }
   });
 }
 
 async function restorePairing() {
-  const code = await pairingStorage('loadPairing');
+  const code = await nativeStorage('loadPairing');
   if (!code) return;
   try {
     const paired = await pairAndroid(code, dial, true);
@@ -99,14 +107,56 @@ async function restorePairing() {
   }
 }
 
-async function connectUsb(portInput: string | number, token?: string) {
-  const port = validateUsbPort(portInput);
-  const adapterInstance = new UsbBridgeAdapter(usbFetch, port, token?.trim() || undefined);
-  const health = await adapterInstance.checkHealth();
-  active = adapterInstance;
-  address = `${health.address} (USB :${port})`;
+async function restoreUsbSettings(): Promise<void> {
+  const generation = usbGeneration;
+  const saved = await nativeStorage('loadUsbSettings');
+  if (generation !== usbGeneration || saved === 'paused') return;
   remembered = true;
-  return {address, remembered, health};
+  try {
+    const config = saved && JSON.parse(saved);
+    if (config && typeof config.port === 'number' &&
+        (config.token === undefined || typeof config.token === 'string' && config.token.length <= 256)) {
+      usbTarget = new UsbBridgeAdapter(usbFetch, config.port, config.token);
+      return;
+    }
+  } catch {
+    // Replace an invalid local configuration with the standard port.
+  }
+  usbTarget = new UsbBridgeAdapter(usbFetch, 18765);
+}
+
+async function usbStatus() {
+  await (usbRestoration ??= restoreUsbSettings());
+  const target = usbTarget;
+  const generation = usbGeneration;
+  if (target) {
+    let health;
+    try {
+      health = await target.checkHealth();
+    } catch {
+      // Keep the selected bridge so the next health check can reconnect.
+    }
+    if (usbGeneration === generation && usbTarget === target) {
+      active = health ? target : undefined;
+      address = health ? `${health.address} (USB :${target.port})` : null;
+    }
+  }
+  return {address, remembered};
+}
+
+async function connectUsb(portInput: string | number, tokenInput?: string) {
+  await (usbRestoration ??= restoreUsbSettings());
+  const port = validateUsbPort(portInput);
+  const token = tokenInput?.trim() || undefined;
+  const candidate = new UsbBridgeAdapter(usbFetch, port, token);
+  const generation = ++usbGeneration;
+  const health = await candidate.checkHealth();
+  if (usbGeneration !== generation) throw new Error('USB connection was superseded.');
+  usbTarget = candidate;
+  active = candidate;
+  address = `${health.address} (USB :${port})`;
+  remembered = await nativeStorage('saveUsbSettings', JSON.stringify({port, token})) === 'saved';
+  return {address, remembered};
 }
 
 function adapter(): ItemPort {
@@ -131,13 +181,7 @@ window.orcaConnection = {
   },
   status: async () => {
     if (remoteMode) await (restoration ??= restorePairing());
-    if (usbMode && !address) {
-      try {
-        await connectUsb(18765);
-      } catch {
-        // Leave USB form visible until cable + host bridge are ready.
-      }
-    }
+    if (usbMode) return usbStatus();
     return {address, remembered};
   },
   ...(usbMode ? { connectUsb } : {}),
@@ -148,7 +192,7 @@ window.orcaConnection = {
       const paired = await pairAndroid(code, dial, false, endpointOverride);
       active = paired.adapter;
       address = paired.address;
-      remembered = await pairingStorage('savePairing', paired.savedCode) === 'saved';
+      remembered = await nativeStorage('savePairing', paired.savedCode) === 'saved';
       return {address, remembered};
     }
   } : {}),
@@ -156,8 +200,14 @@ window.orcaConnection = {
     active = undefined;
     address = null;
     remembered = false;
+    if (usbMode) {
+      ++usbGeneration;
+      usbTarget = undefined;
+      usbRestoration = Promise.resolve();
+      await nativeStorage('saveUsbSettings', 'paused');
+    }
     if (remoteMode) {
-      await pairingStorage('clearPairing');
+      await nativeStorage('clearPairing');
       restoration = Promise.resolve();
     }
   }

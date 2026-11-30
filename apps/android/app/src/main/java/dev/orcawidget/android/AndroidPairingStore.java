@@ -17,13 +17,18 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class AndroidPairingStore {
-    private static final String KEY_ALIAS = "orca-runtime-pairing";
     private static final String CREDENTIAL = "credential";
     private static final int MAX_CODE_LENGTH = 16_384;
     private final SharedPreferences settings;
+    private final String keyAlias;
 
     AndroidPairingStore(Context context) {
-        settings = context.getSharedPreferences("orca_pairing", Context.MODE_PRIVATE);
+        this(context, "orca_pairing", "orca-runtime-pairing");
+    }
+
+    AndroidPairingStore(Context context, String preferences, String keyAlias) {
+        settings = context.getSharedPreferences(preferences, Context.MODE_PRIVATE);
+        this.keyAlias = keyAlias;
     }
 
     boolean hasCredential() {
@@ -59,10 +64,10 @@ final class AndroidPairingStore {
     private SecretKey key(boolean create) throws GeneralSecurityException, IOException {
         KeyStore keystore = KeyStore.getInstance("AndroidKeyStore");
         keystore.load(null);
-        if (keystore.getKey(KEY_ALIAS, null) instanceof SecretKey key) return key;
+        if (keystore.getKey(keyAlias, null) instanceof SecretKey key) return key;
         if (!create) throw new GeneralSecurityException("The pairing key is missing.");
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+        generator.init(new KeyGenParameterSpec.Builder(keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

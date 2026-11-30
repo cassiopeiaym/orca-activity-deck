@@ -41,10 +41,12 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
     private final String origin;
     private final AndroidPairingStore pairingStore;
+    private final AndroidPairingStore usbSettings;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Map<String, WebSocket> sockets = new HashMap<>();
     private final Map<String, Call> calls = new HashMap<>();
     private OkHttpClient client;
+    private OkHttpClient usbClient;
 
     private OkHttpClient httpClient() {
         if (client == null) {
@@ -64,6 +66,7 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
     OrcaSocketBridge(WebView view, String origin, AndroidPairingStore pairingStore) {
         this.origin = origin;
         this.pairingStore = pairingStore;
+        usbSettings = new AndroidPairingStore(view.getContext(), "orca_usb", "orca-usb-bridge-settings");
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(view, "OrcaAndroidTransport",
                     Collections.singleton(origin), this);
@@ -98,6 +101,11 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
                         pairingStore.save(input.getString("value")) ? "saved" : null);
                 case "clearPairing" -> post(reply, id, "pairing",
                         pairingStore.clear() ? "cleared" : null);
+                case "loadUsbSettings" -> post(reply, id, "usbSettings", usbSettings.load());
+                case "saveUsbSettings" -> {
+                    String value = input.getString("value");
+                    post(reply, id, "usbSettings", value.length() <= 2048 && usbSettings.save(value) ? "saved" : null);
+                }
                 case "usbFetch" -> usbFetch(id, input, reply);
                 default -> post(reply, id, "failed", null);
             }
@@ -150,7 +158,7 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
             post(reply, id, "failed", null);
             return;
         }
-        Request.Builder builder = new Request.Builder().url(url);
+        Request.Builder builder = new Request.Builder().url(url).header("Connection", "close");
         if (token != null && !token.isEmpty() && token.length() <= 256) {
             builder.header("X-Orca-Bridge-Token", token);
         }
@@ -159,7 +167,16 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
         } else {
             builder.get();
         }
-        Call call = httpClient().newCall(builder.build());
+        if (usbClient == null) {
+            usbClient = httpClient().newBuilder()
+                    .connectTimeout(3, TimeUnit.SECONDS)
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .callTimeout(16, TimeUnit.SECONDS)
+                    .build();
+        }
+        Request request = builder.build();
+        Call call = usbClient.newCall(request);
+        if (request.url().encodedPath().equals("/api/health")) call.timeout().timeout(3, TimeUnit.SECONDS);
         calls.put(id, call);
         call.enqueue(new Callback() {
             @Override

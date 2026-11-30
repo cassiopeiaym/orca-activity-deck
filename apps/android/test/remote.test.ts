@@ -280,6 +280,28 @@ test('UsbBridgeAdapter validates loopback port and relays health and reads', asy
   assert.deepEqual(await adapter.listBots(), [{ id: 'bot-a', name: 'Demo Bot' }]);
 });
 
+test('USB sync retries one interrupted read with the same token and never retries a write', async () => {
+  let reads = 0;
+  let writes = 0;
+  const adapter = new UsbBridgeAdapter(async req => {
+    assert.equal(req.token, 'fixture-token');
+    if (req.method === 'POST') {
+      writes++;
+      throw new Error('USB reply lost');
+    }
+    if (++reads === 1) throw new Error('stale USB connection');
+    return { status: 200, body: '{"bots":[]}' };
+  }, 18765, 'fixture-token');
+  assert.deepEqual(await adapter.listBots(), []);
+  assert.equal(reads, 2);
+  const result = await adapter.submitChoice({
+    botId: 'fixture-bot', itemUid: 'fixture-item', questionId: 'fixture-question',
+    choiceId: 'fixture-choice', expectedVersion: 1, requestId: 'fixture-request'
+  });
+  assert.deepEqual(result, { kind: 'unknown', requestId: 'fixture-request' });
+  assert.equal(writes, 1);
+});
+
 test('pairAndroid rejects non-runtime or invalid links before dialing', async () => {
   let dialed = false;
   const dial: Dial = () => {

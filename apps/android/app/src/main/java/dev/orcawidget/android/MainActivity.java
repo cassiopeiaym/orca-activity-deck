@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
         web = new WebView(this);
         web.setId(R.id.widget_webview);
         WebSettings settings = web.getSettings();
+        var appSettings = getSharedPreferences("orca_app", MODE_PRIVATE);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -59,6 +60,10 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 transport.closeAll();
+                boolean usb = (INDEX_URL + "?mode=usb").equals(url);
+                if (appSettings.getBoolean("usb_mode", false) != usb) {
+                    appSettings.edit().putBoolean("usb_mode", usb).apply();
+                }
             }
 
             @Override
@@ -90,7 +95,9 @@ public final class MainActivity extends Activity {
         setContentView(container);
         AndroidPairingStore pairingStore = new AndroidPairingStore(this);
         transport = new OrcaSocketBridge(web, ORIGIN, pairingStore);
-        web.loadUrl(pairingStore.hasCredential() ? INDEX_URL + "?mode=remote" : INDEX_URL);
+        String initialMode = appSettings.getBoolean("usb_mode", false) ? "?mode=usb"
+                : pairingStore.hasCredential() ? "?mode=remote" : "";
+        web.loadUrl(INDEX_URL + initialMode);
     }
 
     @Override

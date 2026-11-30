@@ -84,6 +84,19 @@ phone-3 no permissions usb:1-4 transport_id:11
             bridge.close()
         adb.assert_called_once_with("-t", "2", "reverse", "--list")
 
+    def test_keeps_its_reverse_rule_when_the_same_transport_returns_online(self):
+        bridge = host.UsbForwarding("phone")
+        ready = host.Device("phone", "device", "2")
+        offline = host.Device("phone", "offline", "2")
+        with patch.object(host, "usb_devices", side_effect=[[ready], [offline], [ready], [ready]]), \
+             patch.object(host, "adb", side_effect=["", "", "UsbFfs tcp:18765 tcp:18765",
+                                                   "UsbFfs tcp:18765 tcp:18765", ""]) as adb:
+            self.assertEqual(bridge.refresh(), "connected")
+            self.assertEqual(bridge.refresh(), "waiting")
+            self.assertEqual(bridge.refresh(), "connected")
+            bridge.close()
+        self.assertEqual(adb.call_args_list[-1], call("-t", "2", "reverse", "--remove", "tcp:18765"))
+
     def test_same_mode_and_device_can_be_controlled_from_multiple_sessions(self):
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(host, "usb_devices", return_value=[host.Device("phone", "device", "2")]), \

@@ -1,7 +1,7 @@
 import { Controller, type ViewState } from './controller.ts';
 import { buildFlowGraph, type FlowEdge, type FlowStep } from './flow-graph.ts';
 import { itemKey, waitingNoteLimit } from '../../../packages/core/src/index.ts';
-import type { Bot, HandoffLink, ItemPort, Item, Status } from '../../../packages/core/src/index.ts';
+import type { Bot, HandoffLink, ItemPort, Item, Ref, Status } from '../../../packages/core/src/index.ts';
 import type { RemoteStatus } from './remote-session.ts';
 import {
   applyStaticTranslations,
@@ -41,6 +41,8 @@ const requiresConnection = mode === 'remote' || mode === 'usb';
 const waitsForOwner = mode === 'remote' && !connection.pair;
 let connected = !requiresConnection;
 let checkViewerConnection: (() => Promise<void>) | undefined;
+let checkUsbConnection: ((refresh?: boolean) => Promise<void>) | undefined;
+let usbInterrupted = false;
 let activeConnection: RemoteStatus | null = null;
 const controller = new Controller(window.orcaDemo);
 
@@ -122,7 +124,7 @@ const shortTime = (value: string) => {
   return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 };
 
-let renderedDetail: { detail: Item | null; detailLoading: boolean; pending: boolean; locale: Locale } | undefined;
+let renderedDetail: { detail: Item | null; detailLoading: boolean; detailError: string; pending: boolean; usbInterrupted: boolean; locale: Locale } | undefined;
 
 function syncModeChrome(): void {
   const badge = el('demo-badge');
@@ -152,7 +154,12 @@ function syncModeChrome(): void {
     document.title = `Orca Activity Deck — ${t(mode === 'usb' ? 'state.usbWaiting' : 'state.remoteWaiting')}`;
     modeSwitch.textContent = t('action.openDemo');
     const usb = mode === 'usb';
-    if (activeConnection?.address) {
+    if (usbInterrupted) {
+      badge.textContent = t('badge.usbReconnecting');
+      badge.dataset.state = 'waiting';
+      stateLabel.textContent = t('state.usbReconnecting');
+      desc.textContent = t('desc.usbReconnecting');
+    } else if (activeConnection?.address) {
       badge.textContent = t(usb ? 'badge.usbConnected' : 'badge.remoteConnected');
       badge.dataset.state = 'connected';
       stateLabel.textContent = t(usb ? 'state.usbConnected' : 'state.remoteConnected', { address: activeConnection.address });
@@ -166,7 +173,7 @@ function syncModeChrome(): void {
     hint.textContent = t(usb ? 'hint.usb' : waitsForOwner ? 'hint.viewer'
       : connection.readOnly ? (usbModeSwitch ? 'hint.androidRemote' : 'hint.webReadOnly')
       : window.location.protocol === 'file:' ? 'hint.remote' : 'hint.webOwner');
-    if (activeConnection && !activeConnection.remembered) hint.textContent += t('hint.ephemeral');
+    if (activeConnection && !activeConnection.remembered && !usbInterrupted) hint.textContent += t('hint.ephemeral');
   }
   if (usbModeSwitch) usbModeSwitch.textContent = t(mode === 'usb' ? 'action.openRemote' : 'action.usbBridge');
 
@@ -480,8 +487,12 @@ function statusForm(item: Item, locked: boolean): HTMLFormElement {
   return form;
 }
 
+function readDetail(ref: Ref): void {
+  void controller.select(ref.botId, ref.itemUid).catch(() => {});
+}
+
 function renderDetail(state: ViewState): void {
-  const { detail, detailLoading, pending } = state;
+  const { detail, detailRef, detailLoading, detailError, pending } = state;
   const locale = getLocale();
   if (detail) {
     detailPanel.dataset.status = detail.status;
@@ -492,20 +503,32 @@ function renderDetail(state: ViewState): void {
     renderedDetail &&
     renderedDetail.detail === detail &&
     renderedDetail.detailLoading === detailLoading &&
+    renderedDetail.detailError === detailError &&
     renderedDetail.pending === pending &&
+    renderedDetail.usbInterrupted === usbInterrupted &&
     renderedDetail.locale === locale
   ) return;
-  renderedDetail = { detail, detailLoading, pending, locale };
+  renderedDetail = { detail, detailLoading, detailError, pending, usbInterrupted, locale };
   detailEl.replaceChildren();
   if (detailLoading) { detailEl.append(node('p', 'hint', t('detail.loading'))); return; }
+  if (detailError && detailRef) {
+    const message = node('p', 'hint', t('detail.unavailable'));
+    message.setAttribute('role', 'alert');
+    const retry = node('button', 'secondary', t('detail.retry')) as HTMLButtonElement;
+    retry.type = 'button';
+    retry.disabled = usbInterrupted;
+    retry.addEventListener('click', () => readDetail(detailRef));
+    detailEl.append(message, node('p', 'hint', detailError), retry);
+  }
   const item = detail;
   if (!item) {
+    if (detailError) return;
     const empty = node('div', 'empty-detail');
     empty.append(node('div', 'empty-pad-icon'), node('p', 'hint', t('detail.empty')));
     detailEl.append(empty);
     return;
   }
-  const locked = controller.isLocked(item);
+  const locked = controller.isLocked(item) || usbInterrupted || !!detailError;
   const statusPill = node('p', 'status', statusText(item.status));
   statusPill.dataset.status = item.status;
   detailEl.append(
@@ -518,7 +541,8 @@ function renderDetail(state: ViewState): void {
   const traceCard = buildFlowTraceCard(item, state);
   if (traceCard) detailEl.append(traceCard);
   if (item.waitingNote) detailEl.append(node('p', 'waiting-note', t('detail.waitingReason', { note: item.waitingNote })));
-  if (locked && !pending) detailEl.append(node('p', 'hint', t('detail.locked')));
+  if (usbInterrupted) detailEl.append(node('p', 'hint', t('desc.usbReconnecting')));
+  else if (locked && !pending) detailEl.append(node('p', 'hint', t('detail.locked')));
   if (item.question?.kind === 'single' && item.capabilities.submitChoice && item.status === 'needs_you') {
     const form = node('form');
     const fieldset = node('fieldset');
@@ -695,7 +719,7 @@ function renderFlowStep(step: FlowStep<Item>, state: ViewState): HTMLElement {
   button.addEventListener('click', () => {
     lastFocusedPadKey = key;
     openDetailModal(item.status);
-    void controller.select(item.botId, item.itemUid).catch(error => { el('notice').textContent = String(error); });
+    readDetail(item);
   });
   return button;
 }
@@ -756,11 +780,37 @@ function render(state: ViewState): void {
     ? t('list.count', { count: state.items.length })
     : t('list.countUnknown');
 
+  renderDeck(state);
+  renderFlow(state);
+  renderDetail(state);
+}
+
+let deckPointer: number | undefined;
+itemsEl.addEventListener('pointerdown', event => {
+  if (event.target instanceof Element && event.target.closest('.item-row')) deckPointer ??= event.pointerId;
+});
+function finishDeckPointer(event: PointerEvent): void {
+  if (event.pointerId !== deckPointer) return;
+  // Wait until the click for this gesture has been dispatched before replacing cards.
+  requestAnimationFrame(() => {
+    if (event.pointerId !== deckPointer) return;
+    deckPointer = undefined;
+    renderDeck(controller.state);
+  });
+}
+window.addEventListener('pointerup', finishDeckPointer);
+window.addEventListener('pointercancel', finishDeckPointer);
+window.addEventListener('blur', () => {
+  if (deckPointer === undefined) return;
+  deckPointer = undefined;
+  renderDeck(controller.state);
+});
+
+function renderDeck(state: ViewState): void {
+  if (deckPointer !== undefined) return;
   itemsEl.replaceChildren();
   if (!state.items.length && !state.loading) {
     itemsEl.append(node('p', 'hint', state.error ? t('list.noPrev') : t('list.empty')));
-    renderFlow(state);
-    renderDetail(state);
     return;
   }
 
@@ -831,7 +881,7 @@ function render(state: ViewState): void {
       button.addEventListener('click', () => {
         lastFocusedPadKey = itemKey(item);
         openDetailModal(item.status);
-        void controller.select(item.botId, item.itemUid).catch(error => { el('notice').textContent = String(error); });
+        readDetail(item);
       });
       pads.append(button);
     }
@@ -840,9 +890,6 @@ function render(state: ViewState): void {
     itemsEl.append(section);
   }
 
-  renderFlow(state);
-
-  renderDetail(state);
 }
 
 if (typeof ResizeObserver !== 'undefined') {
@@ -861,6 +908,7 @@ if (requiresConnection) {
   const feedback = el(usb ? 'usb-feedback' : 'pair-feedback');
   const refresh = el('refresh') as HTMLButtonElement;
   let checking = false;
+  let usbConnecting = false;
 
   function resetBoard(): void {
     closeDetailModal(false);
@@ -872,6 +920,7 @@ if (requiresConnection) {
   function showDisconnected(): void {
     if (connected) resetBoard();
     connected = false;
+    usbInterrupted = false;
     activeConnection = null;
     form.hidden = waitsForOwner;
     disconnectButton.hidden = true;
@@ -884,6 +933,7 @@ if (requiresConnection) {
     const wasConnected = connected;
     if (wasConnected) resetBoard();
     connected = true;
+    usbInterrupted = false;
     activeConnection = server;
     form.hidden = true;
     disconnectButton.hidden = !connection.disconnect;
@@ -893,15 +943,34 @@ if (requiresConnection) {
     void controller.refresh();
   }
 
-  async function checkConnection(): Promise<void> {
-    if (checking) return;
+  async function checkConnection(refreshCurrent = false): Promise<void> {
+    if (checking || disconnecting || usbConnecting) return;
     checking = true;
     try {
       const server = await connection.status();
+      if (disconnecting || usbConnecting) return;
       if (!server.address) {
-        if (connected) showDisconnected();
+        if (connected && usb && !usbInterrupted) {
+          usbInterrupted = true;
+          syncModeChrome();
+          render(controller.state);
+        } else if (connected && !usb) {
+          showDisconnected();
+        }
       } else if (server.address === activeConnection?.address) {
-        void controller.refresh();
+        const recovered = usbInterrupted;
+        if (recovered) {
+          usbInterrupted = false;
+          syncModeChrome();
+          render(controller.state);
+        }
+        if (recovered || refreshCurrent || waitsForOwner) {
+          void controller.refresh();
+          const detailRef = controller.state.detailRef;
+          if (usb && detailRef && !controller.state.pending) {
+            readDetail(detailRef);
+          }
+        }
       } else {
         showConnection(server);
       }
@@ -914,6 +983,13 @@ if (requiresConnection) {
 
   showDisconnected();
   if (waitsForOwner) checkViewerConnection = checkConnection;
+  if (usb) {
+    checkUsbConnection = checkConnection;
+    setInterval(() => { if (!document.hidden) void checkConnection(); }, 5_000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void checkConnection(true);
+    });
+  }
 
   const disconnect = connection.disconnect;
   if (disconnect) {
@@ -943,6 +1019,7 @@ if (requiresConnection) {
       const extra = companion.value.trim();
       if (!usb) input.value = '';
       submit.disabled = true;
+      usbConnecting = usb;
       feedback.textContent = t('connect.connecting');
       try {
         showConnection(await startConnection(value, extra));
@@ -951,6 +1028,7 @@ if (requiresConnection) {
       } catch (error) {
         feedback.textContent = error instanceof Error ? error.message : t(usb ? 'connect.usbFailed' : 'connect.pairFailed');
       } finally {
+        usbConnecting = false;
         submit.disabled = false;
       }
     });
@@ -991,15 +1069,17 @@ document.querySelectorAll<HTMLButtonElement>('[data-quick-status]').forEach(chip
   });
 });
 el('refresh').addEventListener('click', () => {
+  if (checkUsbConnection) {
+    void checkUsbConnection(true);
+    return;
+  }
   if (checkViewerConnection) {
     void checkViewerConnection();
     return;
   }
   if (!connected) return;
   void controller.refresh();
-  if (controller.state.detail) {
-    void controller.select(controller.state.detail.botId, controller.state.detail.itemUid).catch(() => {});
-  }
+  if (controller.state.detailRef) readDetail(controller.state.detailRef);
 });
 
 async function initialize(): Promise<void> {
@@ -1024,6 +1104,7 @@ if (!window.orcaLanguage) {
 }
 setInterval(() => {
   if (document.hidden) return;
-  if (checkViewerConnection) void checkViewerConnection();
+  if (checkUsbConnection) void checkUsbConnection(true);
+  else if (checkViewerConnection) void checkViewerConnection();
   else if (connected) void controller.refresh();
 }, 30_000);

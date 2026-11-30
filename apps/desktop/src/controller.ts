@@ -1,11 +1,12 @@
 import { t } from './i18n.ts';
 import { itemKey, orderedItems, validateWaitingNote } from '../../../packages/core/src/index.ts';
-import type { ItemPort, Item, Bot, Status, MutationResult } from '../../../packages/core/src/index.ts';
+import type { ItemPort, Item, Bot, Status, MutationResult, Ref } from '../../../packages/core/src/index.ts';
 export type Filter = { botId?: string; status?: Status };
-export type ViewState = { bots: Bot[]; scopedItems: Item[]; items: Item[]; detail: Item | null; loading: boolean; detailLoading: boolean; error: string; notice: string; refreshedAt: string | null; partial: boolean; pending: boolean };
+export type ViewState = { bots: Bot[]; scopedItems: Item[]; items: Item[]; detail: Item | null; detailRef: Ref | null; loading: boolean; detailLoading: boolean; detailError: string; error: string; notice: string; refreshedAt: string | null; partial: boolean; pending: boolean };
 function initialViewState(): ViewState {
   return {
-    bots: [], scopedItems: [], items: [], detail: null, loading: false, detailLoading: false, error: '',
+    bots: [], scopedItems: [], items: [], detail: null, detailRef: null, loading: false, detailLoading: false,
+    detailError: '', error: '',
     notice: '', refreshedAt: null, partial: false, pending: false
   };
 }
@@ -86,16 +87,30 @@ export class Controller {
     this.state = initialViewState();
     this.emit();
   }
-  clearSelection(): void { ++this.detailGeneration; this.state.detail = null; this.state.detailLoading = false; this.emit(); }
+  clearSelection(): void {
+    ++this.detailGeneration;
+    this.state.detail = this.state.detailRef = null;
+    this.state.detailError = '';
+    this.state.detailLoading = false;
+    this.emit();
+  }
   async select(botId: string, itemUid: string): Promise<Item> {
+    const ref = { botId, itemUid };
+    if (!this.state.detailRef || itemKey(this.state.detailRef) !== itemKey(ref)) {
+      this.state.detail = null;
+      this.state.notice = '';
+    }
+    this.state.detailRef = ref;
     const ticket = ++this.detailGeneration;
-    this.state.detailLoading = true; this.state.notice = ''; this.emit();
+    this.state.detailLoading = true;
+    this.state.detailError = '';
+    this.emit();
     try {
-      const item = await this.client.getItem({ botId, itemUid });
+      const item = await this.client.getItem(ref);
       if (ticket === this.detailGeneration) this.state.detail = item;
       return item;
     } catch (e) {
-      if (ticket === this.detailGeneration) this.state.notice = String(e);
+      if (ticket === this.detailGeneration) this.state.detailError = String(e);
       throw e;
     } finally {
       if (ticket === this.detailGeneration) { this.state.detailLoading = false; this.emit(); }

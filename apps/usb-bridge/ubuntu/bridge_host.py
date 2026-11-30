@@ -124,7 +124,6 @@ class UsbForwarding:
     def refresh(self):
         device = next((entry for entry in usb_devices() if entry.serial == self.serial), None)
         if not device or device.state != "device" or not device.transport.isdecimal():
-            self.transport = None
             return "waiting"
         mapping = self.mapping(device.transport)
         if self.transport == device.transport and mapping == ADDRESS:
