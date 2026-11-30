@@ -18,7 +18,7 @@ from pathlib import Path
 PORT = 18765
 ADDRESS = f"tcp:{PORT}"
 SERVICE = "orca-usb-bridge.service"
-MODES = ("demo", "live")
+MODES = ("demo", "live", "remote")
 INSTALL_DIR = Path(__file__).resolve().parent
 
 
@@ -182,7 +182,7 @@ def service_status():
 
 def connect(config, serial, mode):
     if mode not in MODES:
-        raise BridgeError("Choose demo or live mode.")
+        raise BridgeError("Choose demo, live, or paired Orca mode.")
     with control_lock(config):
         serial = select_device(usb_devices(), serial).serial
         requested = {"serial": serial, "mode": mode}
@@ -271,8 +271,11 @@ def serve():
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     environment = {**os.environ, "ORCA_BRIDGE_MODE": mode, "ORCA_BRIDGE_PORT": str(PORT), "ORCA_BRIDGE_ENABLE_WRITES": "0"}
-    environment.pop("ORCA_BRIDGE_PAIRING_CODE", None)
-    environment.pop("ORCA_BRIDGE_PAIRING_FILE", None)
+    if mode == "remote":
+        environment.setdefault("ORCA_BRIDGE_CREDENTIAL_FILE", str(config_path().with_name("owner-session")))
+    else:
+        environment.pop("ORCA_BRIDGE_PAIRING_CODE", None)
+        environment.pop("ORCA_BRIDGE_PAIRING_FILE", None)
     process = subprocess.Popen([INSTALL_DIR / "node", INSTALL_DIR / "bridge.cjs"], env=environment)
     forwarding = UsbForwarding(config["serial"])
     try:

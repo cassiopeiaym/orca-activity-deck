@@ -16,15 +16,15 @@ const wireStatuses: Partial<Record<Status, string>> = {
 };
 
 export class RemoteOrcaAdapter implements ItemPort {
-  private readonly canReply: boolean;
+  readonly canReply: boolean;
   private readonly canChangeStatus: boolean;
   private readonly canWait: boolean;
 
-  constructor(private readonly invoke: OwnerRequest, capabilities: readonly string[], {readOnly = false} = {}) {
+  constructor(private readonly invoke: OwnerRequest, capabilities: readonly string[], {readOnly = false, repliesOnly = false} = {}) {
     this.canReply = !readOnly && [
       'bots.items.v1', 'bots.item-comment-question-id.v1', 'bots.item-comment-request-id.v1'
     ].every(capability => capabilities.includes(capability));
-    this.canChangeStatus = !readOnly && capabilities.includes('bots.items.v1');
+    this.canChangeStatus = !readOnly && !repliesOnly && capabilities.includes('bots.items.v1');
     this.canWait = capabilities.includes('bots.item-waiting.v1');
   }
 

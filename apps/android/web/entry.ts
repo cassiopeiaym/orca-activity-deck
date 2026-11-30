@@ -114,6 +114,7 @@ async function restorePairing() {
   try {
     const paired = await pairAndroid(code, dial, true);
     active = paired.adapter;
+    window.orcaConnection.readOnly = !paired.adapter.canReply;
     address = paired.address;
     remembered = true;
   } catch {
@@ -205,6 +206,7 @@ window.orcaConnection = {
       if (address) return {address, remembered};
       const paired = await pairAndroid(code, dial, false, endpointOverride);
       active = paired.adapter;
+      window.orcaConnection.readOnly = !paired.adapter.canReply;
       address = paired.address;
       remembered = await nativeSetting('savePairing', paired.savedCode) === 'saved';
       return {address, remembered};
@@ -221,6 +223,7 @@ window.orcaConnection = {
       await nativeSetting('saveUsbSettings', 'paused');
     }
     if (remoteMode) {
+      window.orcaConnection.readOnly = true;
       await nativeSetting('clearPairing');
       restoration = Promise.resolve();
     }

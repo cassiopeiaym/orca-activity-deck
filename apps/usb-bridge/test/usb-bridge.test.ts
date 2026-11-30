@@ -31,6 +31,37 @@ test('USB bridge refuses non-loopback bindings', async () => {
   await assert.rejects(() => startUsbBridge({ host: '100.64.1.20', port: 0, mode: 'demo' }), /127\.0\.0\.1/);
 });
 
+test('token-protected remote bridge exposes choice replies without granting status writes', async () => {
+  const demo = new DemoAdapter();
+  const config = { mode: 'remote' as const, port: 0, adapter: demo, allowLiveReplies: true };
+  await assert.rejects(async () => {
+    const insecure = await startUsbBridge(config);
+    await insecure.close();
+  }, /token/i);
+  const token = 'fixture-usb-owner-token';
+  const bridge = await startUsbBridge({ ...config, bridgeToken: token });
+  const headers = { 'X-Orca-Bridge-Token': token, 'Content-Type': 'application/json' };
+  const query = '/api/item?botId=bot-a&itemUid=a-42';
+  try {
+    const detail = await sendHttp(bridge.url + query, { headers });
+    assert.equal(detail.status, 200);
+    const item = detail.json().item as Awaited<ReturnType<DemoAdapter['getItem']>>;
+    assert.equal(item.capabilities.submitChoice, true);
+    assert.equal(item.capabilities.changeItemStatus, false);
+    assert.deepEqual(item.allowedTransitions, []);
+    assert.equal((await sendHttp(bridge.url + '/api/status', { method: 'POST', headers, body: '{}' })).status, 403);
+    const request = { botId: 'bot-a', itemUid: 'a-42', questionId: 'q-a', choiceId: 'now', expectedVersion: 1, requestId: 'usb-owner-reply' };
+    assert.equal((await sendHttp(bridge.url + '/api/choice', { method: 'POST', body: JSON.stringify(request) })).status, 401);
+    const reply = await sendHttp(bridge.url + '/api/choice', { method: 'POST', headers, body: JSON.stringify(request) });
+    assert.deepEqual(reply.json(), { kind: 'confirmed', requestId: 'usb-owner-reply' });
+    const latest = await demo.getItem(request);
+    assert.equal(latest.status, 'in_progress');
+    assert.equal(latest.version, 2);
+  } finally {
+    await bridge.close();
+  }
+});
+
 test('USB bridge serves demo reads, choice reply, status transition, and rejects DNS rebinding', async () => {
   const bridge = await startUsbBridge({ port: 0, mode: 'demo' });
   try {

@@ -157,6 +157,7 @@ export class Controller {
     const snapshot = this.state.detail;
     return this.mutate(async latest => {
       if (!snapshot?.question || !latest.question || latest.question.id !== snapshot.question.id || !latest.question.choices.some(x => x.id === choiceId)) throw Error('Stale question or choice');
+      if (!latest.capabilities.submitChoice || latest.status !== 'needs_you') throw Error(t('detail.readOnlyPrompt'));
       return this.client.submitChoice({ botId: latest.botId, itemUid: latest.itemUid, questionId: latest.question.id, choiceId, expectedVersion: latest.version, requestId: crypto.randomUUID() });
     });
   }

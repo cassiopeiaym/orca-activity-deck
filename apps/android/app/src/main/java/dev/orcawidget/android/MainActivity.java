@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
         appSettings = getSharedPreferences("orca_app", MODE_PRIVATE);
         immersive = appSettings.getBoolean("immersive", false);
         container = new FrameLayout(this);
-        container.setBackgroundColor(0xff06080d);
+        container.setBackgroundResource(R.color.app_chrome);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         container.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
         });
 
         web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.app_chrome));
         web.setId(R.id.widget_webview);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);

@@ -1,0 +1,9 @@
+<resources>
+    <color name="app_chrome">#06090f</color>
+    <style name="OrcaActivityDeckTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/app_chrome</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+    </style>
+</resources>

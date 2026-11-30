@@ -40,6 +40,7 @@ class BridgeWindow(Gtk.Window):
         self.mode = Gtk.ComboBoxText()
         self.mode.append("demo", "데모")
         self.mode.append("live", "Ubuntu의 Orca · 조회")
+        self.mode.append("remote", "페어링된 Orca · 응답")
         self.mode.set_active_id("demo")
         content.pack_start(self.mode, False, False, 0)
 
@@ -53,7 +54,7 @@ class BridgeWindow(Gtk.Window):
         actions.pack_start(self.stop, False, False, 0)
         content.pack_start(actions, False, False, 0)
         hint = Gtk.Label(
-            label="폰에서 USB 디버깅을 승인한 뒤 연결하세요. 연결 후 Android 앱에서 USB 브리지를 누르세요.",
+            label="폰에서 USB 디버깅을 승인한 뒤 연결하세요. 실제 응답은 호스트에서 Orca 페어링과 브리지 토큰을 설정해야 합니다.",
             xalign=0,
         )
         hint.set_line_wrap(True)

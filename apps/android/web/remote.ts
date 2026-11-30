@@ -173,6 +173,6 @@ export async function pairAndroid(code: string, dial: Dial, restoring = false, e
     savedCode = btoa(String.fromCharCode(...bytes));
   }
   const adapter = new RemoteOrcaAdapter((method, params) =>
-    callRuntime(dial, credential, method, params), confirmedCapabilities, {readOnly: true});
+    callRuntime(dial, credential, method, params), confirmedCapabilities, {repliesOnly: true});
   return {address: endpoint.host, adapter, savedCode};
 }

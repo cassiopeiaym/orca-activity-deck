@@ -4,7 +4,7 @@
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:label="Orca Activity Deck"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/OrcaActivityDeckTheme">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -1,6 +1,7 @@
 package dev.orcawidget.android;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.WindowInsets;
@@ -39,9 +40,11 @@ public final class WidgetSmokeTest {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6 && !document.getElementById('fullscreen-toggle').hidden");
             waitForSystemBars(app, true);
+            assertTopChrome(16);
             toggleFullscreen(app);
             waitFor(app, "document.getElementById('fullscreen-toggle').getAttribute('aria-pressed') === 'true'");
             waitForSystemBars(app, false);
+            assertTopChrome(2);
             evaluate(app, "document.getElementById('view-flow-btn').click();");
             waitFor(app, "!document.getElementById('flow-stage').hidden");
             evaluate(app, "document.getElementById('view-deck-btn').click();");
@@ -51,7 +54,33 @@ public final class WidgetSmokeTest {
             toggleFullscreen(app);
             waitFor(app, "document.getElementById('fullscreen-toggle').getAttribute('aria-pressed') === 'false'");
             waitForSystemBars(app, true);
+            assertTopChrome(16);
         }
+    }
+
+    private static void assertTopChrome(int y) throws InterruptedException {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context context = instrumentation.getTargetContext();
+        int expected = context.getColor(R.color.app_chrome);
+        int[] samples = new int[3];
+        long deadline = SystemClock.elapsedRealtime() + 4000;
+        do {
+            Bitmap screenshot = instrumentation.getUiAutomation().takeScreenshot();
+            assertTrue("Android screenshot is available", screenshot != null);
+            try {
+                int match = 0;
+                for (int index = 0; index < samples.length; index++) {
+                    samples[index] = screenshot.getPixel(screenshot.getWidth() * (40 + index * 10) / 100, y);
+                    if (samples[index] == expected) match++;
+                }
+                if (match >= 2) return;
+            } finally {
+                screenshot.recycle();
+            }
+            Thread.sleep(200);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        fail(String.format("Top chrome at y=%d expected %08x, got %08x %08x %08x",
+                y, expected, samples[0], samples[1], samples[2]));
     }
 
     private static void toggleFullscreen(ActivityScenario<MainActivity> app) throws InterruptedException {
@@ -325,6 +354,15 @@ public final class WidgetSmokeTest {
             evaluate(app, "window.orcaConnection.status().then(status => { window.usbPaused = status.address === null; });");
             waitFor(app, "window.usbPaused === true");
             connectUsbBridge(app, token);
+            evaluate(app, "document.querySelector('.item-row[data-status=needs_you]').click();");
+            waitFor(app, "!!document.querySelector('.reply-submit:disabled')");
+            evaluate(app, "document.querySelector('.reply-options input[name=choice]').click();");
+            waitFor(app, "!!document.querySelector('.reply-submit:not([disabled])')");
+            evaluate(app, "document.querySelector('.reply-submit').click();");
+            waitFor(app, """
+                    document.getElementById('notice').textContent.includes('Demo change confirmed') &&
+                    document.querySelector('#detail .status').dataset.status === 'in_progress'
+                    """);
         }
     }
 

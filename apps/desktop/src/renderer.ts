@@ -97,6 +97,7 @@ const viewFlowBtn = el('view-flow-btn') as HTMLButtonElement;
 const handoffsOnlyBtn = el('flow-handoffs-only') as HTMLButtonElement;
 
 let lastFocusedPadKey: string | null = null;
+let replySelection: { item: string; questionId: string; choiceId: string; label: string } | undefined;
 let activeView: 'deck' | 'flow' = readStoredView();
 let handoffsOnly = false;
 
@@ -179,7 +180,8 @@ function syncModeChrome(): void {
       desc.textContent = t(usb ? 'desc.usbWaiting' : waitsForOwner ? 'desc.viewerWaiting' : 'desc.remoteWaiting');
     }
     hint.textContent = t(usb ? 'hint.usb' : waitsForOwner ? 'hint.viewer'
-      : connection.readOnly ? (usbModeSwitch ? 'hint.androidRemote' : 'hint.webReadOnly')
+      : usbModeSwitch ? (connection.readOnly ? 'hint.androidRemote' : 'hint.androidReplies')
+      : connection.readOnly ? 'hint.webReadOnly'
       : window.location.protocol === 'file:' ? 'hint.remote' : 'hint.webOwner');
     if (activeConnection && !activeConnection.remembered && !usbInterrupted) hint.textContent += t('hint.ephemeral');
   }
@@ -285,6 +287,7 @@ function closeSettingsModal(): void {
 
 function closeDetailModal(restoreFocus: boolean): void {
   detailPanel.close();
+  replySelection = undefined;
   delete detailPanel.dataset.status;
   controller.clearSelection();
   if (restoreFocus && lastFocusedPadKey) {
@@ -533,6 +536,57 @@ function readDetail(ref: Ref): void {
   void controller.select(ref.botId, ref.itemUid).catch(() => {});
 }
 
+function renderReply(item: Item, locked: boolean, pending: boolean): HTMLElement {
+  const question = item.question!;
+  const canSubmit = question.kind === 'single' && item.status === 'needs_you' && item.capabilities.submitChoice;
+  const key = itemKey(item);
+  const group = node('fieldset', 'reply-question');
+  const options = node('div', 'reply-options');
+  group.append(node('legend', '', question.prompt), options);
+  const form = node('form', 'reply-form') as HTMLFormElement;
+  const submit = node('button', 'primary reply-submit', pending ? t('action.sending') : t('action.sendReply')) as HTMLButtonElement;
+  submit.type = 'submit';
+  for (const choice of question.choices) {
+    const card = node(canSubmit ? 'label' : 'div', canSubmit ? 'choice' : 'choice choice-display');
+    const copy = node('span', 'choice-copy');
+    copy.append(node('strong', '', choice.label));
+    if (choice.description) copy.append(node('small', '', choice.description));
+    if (canSubmit) {
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'choice';
+      radio.value = choice.id;
+      radio.required = true;
+      radio.disabled = locked || pending;
+      radio.checked = replySelection?.item === key && replySelection.questionId === question.id &&
+        replySelection.choiceId === choice.id && replySelection.label === choice.label;
+      radio.addEventListener('change', () => {
+        replySelection = { item: key, questionId: question.id, choiceId: choice.id, label: choice.label };
+        submit.disabled = locked || pending;
+      });
+      card.append(radio);
+    }
+    card.append(copy);
+    options.append(card);
+  }
+  if (!canSubmit) {
+    const key = mode === 'usb' && question.kind === 'single' && item.status === 'needs_you'
+      ? 'detail.usbReadOnlyPrompt' : 'detail.readOnlyPrompt';
+    group.append(node('p', 'hint', t(key)));
+    return group;
+  }
+  submit.disabled = locked || pending || !options.querySelector('input:checked');
+  form.append(group, submit);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const selected = form.querySelector<HTMLInputElement>('input[name="choice"]:checked');
+    if (!submit.disabled && selected) {
+      void controller.answer(selected.value).catch(error => { el('notice').textContent = String(error); });
+    }
+  });
+  return form;
+}
+
 function renderDetail(state: ViewState): void {
   const { detail, detailRef, detailLoading, detailError, pending } = state;
   const locale = getLocale();
@@ -576,7 +630,10 @@ function renderDetail(state: ViewState): void {
   detailEl.append(
     node('p', 'eyebrow', `${item.botId} · #${item.displayNumber} · ${item.demo ? 'DEMO' : 'ORCA'}`),
     node('h3', '', item.title),
-    statusPill,
+    statusPill
+  );
+  if (item.question) detailEl.append(renderReply(item, locked, pending));
+  detailEl.append(
     node('p', '', item.description),
     node('p', 'hint', t('detail.meta', { uid: item.itemUid, version: item.version, time: formatLocaleTime(item.updatedAt) }))
   );
@@ -585,35 +642,6 @@ function renderDetail(state: ViewState): void {
   if (item.waitingNote) detailEl.append(node('p', 'waiting-note', t('detail.waitingReason', { note: item.waitingNote })));
   if (usbInterrupted) detailEl.append(node('p', 'hint', t('desc.usbReconnecting')));
   else if (locked && !pending) detailEl.append(node('p', 'hint', t('detail.locked')));
-  if (item.question?.kind === 'single' && item.capabilities.submitChoice && item.status === 'needs_you') {
-    const form = node('form');
-    const fieldset = node('fieldset');
-    fieldset.append(node('legend', '', item.question.prompt));
-    for (const choice of item.question.choices) {
-      const label = node('label', 'choice');
-      const radio = document.createElement('input');
-      radio.type = 'radio'; radio.name = 'choice'; radio.value = choice.id; radio.required = true; radio.disabled = locked;
-      label.append(radio, node('span', '', choice.label), node('small', '', choice.description));
-      fieldset.append(label);
-    }
-    const button = node('button', 'primary', pending ? t('action.sending') : t('action.sendReply')) as HTMLButtonElement;
-    button.type = 'submit'; button.disabled = locked;
-    form.append(fieldset, button);
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      const selected = form.querySelector<HTMLInputElement>('input[name="choice"]:checked');
-      if (selected) void controller.answer(selected.value).catch(error => { el('notice').textContent = String(error); });
-    });
-    detailEl.append(form);
-  } else if (item.question) {
-    detailEl.append(node('p', '', item.question.prompt));
-    for (const choice of item.question.choices) {
-      const row = node('div', 'choice', choice.label);
-      if (choice.description) row.append(node('small', '', choice.description));
-      detailEl.append(row);
-    }
-    detailEl.append(node('p', 'hint', t('detail.readOnlyPrompt')));
-  }
   if (item.capabilities.changeItemStatus && item.allowedTransitions.length) {
     detailEl.append(statusForm(item, locked));
   }

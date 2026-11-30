@@ -320,7 +320,7 @@ test('pairAndroid rejects non-runtime or invalid links before dialing', async ()
   assert.equal(dialed, false);
 });
 
-test('pairAndroid exchanges ticket, saves restorable credential, restores without re-exchanging, and stays read-only', async () => {
+test('Android pairing restores its credential and submits a supported owner choice', async () => {
   const fixtureItem = {
     uid: 'item-6',
     owner: { botId: 'bot-test' },
@@ -333,6 +333,11 @@ test('pairAndroid exchanges ticket, saves restorable credential, restores withou
     version: 3,
     question: null
   };
+  const choiceItem = {
+    ...fixtureItem, uid: 'item-choice', status: 'needs_you', wait: undefined,
+    question: { eventId: 'q1', text: 'Proceed?', decisions: [{ question: 'Proceed?', replies: [{label: 'Yes'}] }] }
+  };
+  const replies: unknown[] = [];
   const runtime = createMockRuntimeDial({
     initialTicket: 'one-time-ticket',
     capabilities: [
@@ -342,10 +347,17 @@ test('pairAndroid exchanges ticket, saves restorable credential, restores withou
       'bots.item-comment-request-id.v1',
       'pairing.ticket-exchange.v1'
     ],
-    onRpc: method => {
+    onRpc: (method, params) => {
       if (method === 'bots.roster') return { bots: [{ id: 'bot-test', name: 'Agent Web Dev Test' }] };
       if (method === 'bots.items.owner.list') return { items: [fixtureItem], nextClosedCursor: null };
-      if (method === 'bots.items.owner.show') return { item: fixtureItem };
+      if (method === 'bots.items.owner.show') {
+        const target = params && typeof params === 'object' && 'item' in params ? params.item : undefined;
+        return { item: target === choiceItem.uid ? choiceItem : fixtureItem };
+      }
+      if (method === 'bots.items.owner.comment') {
+        replies.push(params);
+        return { eventId: 'reply-1' };
+      }
       throw new Error(`Unexpected RPC method: ${method}`);
     }
   });
@@ -391,8 +403,16 @@ test('pairAndroid exchanges ticket, saves restorable credential, restores withou
     () => restored.adapter.submitChoice({
       botId: 'bot-test', itemUid: 'item-6', questionId: 'q1', choiceId: 'c1', expectedVersion: 3, requestId: 'req-1'
     }),
-    /지원하지/
+    /단일 선택/
   );
+  const choiceRef = { botId: 'bot-test', itemUid: 'item-choice' };
+  const choice = await restored.adapter.getItem(choiceRef);
+  assert.equal(choice.capabilities.submitChoice, true);
+  assert.equal(choice.capabilities.changeItemStatus, false);
+  assert.deepEqual(await restored.adapter.submitChoice({
+    ...choiceRef, questionId: 'q1', choiceId: 'choice-0-0', expectedVersion: 3, requestId: 'req-2'
+  }), { kind: 'confirmed', requestId: 'req-2' });
+  assert.deepEqual(replies, [{ item: 'item-choice', text: 'Yes', questionId: 'q1', requestId: 'req-2' }]);
 
   // Revoking the saved device token causes restore to reject so the pairing form stays available.
   runtime.validTokens.clear();

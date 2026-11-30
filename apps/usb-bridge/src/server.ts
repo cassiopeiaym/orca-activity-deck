@@ -22,6 +22,7 @@ export type UsbBridgeOptions = {
   adapter?: ItemPort;
   pairingCode?: string;
   allowLiveWrites?: boolean;
+  allowLiveReplies?: boolean;
   bridgeToken?: string;
   pairWithCode?: (code: string) => Promise<PairedOrca>;
 };
@@ -45,14 +46,14 @@ class BridgeError extends Error {
   }
 }
 
-function stripWriteCapabilities(item: Item): Item {
+function restrictWrites(item: Item, replies: boolean, status: boolean): Item {
   return {
     ...item,
-    allowedTransitions: [],
+    allowedTransitions: status ? item.allowedTransitions : [],
     capabilities: {
       ...item.capabilities,
-      submitChoice: false,
-      changeItemStatus: false
+      submitChoice: replies && item.capabilities.submitChoice,
+      changeItemStatus: status && item.capabilities.changeItemStatus
     }
   };
 }
@@ -71,8 +72,10 @@ function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
 }
 
 function matchesToken(actual: string | undefined, expected: string): boolean {
-  if (typeof actual !== 'string' || actual.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(actual, 'utf8'), Buffer.from(expected, 'utf8'));
+  if (typeof actual !== 'string') return false;
+  const presented = Buffer.from(actual);
+  const required = Buffer.from(expected);
+  return presented.length === required.length && timingSafeEqual(presented, required);
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -105,6 +108,10 @@ export async function startUsbBridge(options: UsbBridgeOptions): Promise<Running
   if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) {
     throw new Error('USB bridge port must be a valid TCP port.');
   }
+  if (options.mode === 'remote' && options.allowLiveReplies &&
+      !/^[\x21-\x7e]{16,256}$/.test(options.bridgeToken ?? '')) {
+    throw new Error('Owner replies require a USB bridge token of 16–256 printable ASCII characters.');
+  }
 
   let adapter: ItemPort;
   let remoteAddress: string | null = null;
@@ -127,6 +134,7 @@ export async function startUsbBridge(options: UsbBridgeOptions): Promise<Running
 
   const writesEnabled =
     options.mode === 'demo' || (options.mode === 'remote' && options.allowLiveWrites === true);
+  const repliesEnabled = writesEnabled || (options.mode === 'remote' && options.allowLiveReplies === true);
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!isLoopbackHostHeader(req.headers.host)) {
@@ -149,6 +157,7 @@ export async function startUsbBridge(options: UsbBridgeOptions): Promise<Running
         ok: true,
         mode: options.mode,
         writesEnabled,
+        repliesEnabled,
         connected: true,
         address: remoteAddress ?? (options.mode === 'demo' ? 'USB · DEMO' : 'USB · 로컬 Orca')
       });
@@ -175,7 +184,7 @@ export async function startUsbBridge(options: UsbBridgeOptions): Promise<Running
       const page = await adapter.listItems(query);
       sendJson(res, 200, {
         ...page,
-        items: writesEnabled ? page.items : page.items.map(stripWriteCapabilities)
+        items: page.items.map(item => restrictWrites(item, repliesEnabled, writesEnabled))
       });
       return;
     }
@@ -191,12 +200,12 @@ export async function startUsbBridge(options: UsbBridgeOptions): Promise<Running
         throw new BridgeError(400, error instanceof Error ? error.message : 'Item 식별자가 올바르지 않습니다.');
       }
       const item = await adapter.getItem(ref);
-      sendJson(res, 200, { item: writesEnabled ? item : stripWriteCapabilities(item) });
+      sendJson(res, 200, { item: restrictWrites(item, repliesEnabled, writesEnabled) });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/choice') {
-      if (!writesEnabled) {
+      if (!repliesEnabled) {
         throw new BridgeError(403, '현재 USB 브리지는 읽기 전용 모드입니다.');
       }
       const body = await readJsonBody(req);
