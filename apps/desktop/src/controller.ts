@@ -56,7 +56,7 @@ export class Controller {
 
   async refresh(): Promise<void> {
     const ticket = ++this.generation;
-    this.state.loading = true; this.state.error = ''; this.emit();
+    this.state.loading = true; this.emit();
     try {
       const bots = await this.client.listBots();
       if (ticket !== this.generation) return;

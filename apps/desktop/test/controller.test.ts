@@ -170,6 +170,9 @@ test('failed refresh retains prior items and reports error; timed-out write reco
   await controller.refresh();
   assert.equal(controller.state.items.length, before);
   assert.match(controller.state.error, /offline/);
+  const retry = controller.refresh();
+  assert.match(controller.state.error, /offline/);
+  await retry;
 });
 
 test('unresolved submit result keeps the Item locked against a new request ID', async () => {

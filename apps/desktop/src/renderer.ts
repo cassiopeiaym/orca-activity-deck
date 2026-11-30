@@ -802,6 +802,10 @@ function renderFlowStep(step: FlowStep<Item>, state: ViewState): HTMLElement {
   return button;
 }
 
+function isLoadingInitialBoard(state: ViewState): boolean {
+  return state.loading && !state.refreshedAt && !state.error;
+}
+
 function renderFlow(state: ViewState): void {
   if (activeView !== 'flow') return;
   const { levels, unlinked, edges } = buildFlowGraph(state.items);
@@ -813,7 +817,7 @@ function renderFlow(state: ViewState): void {
   flowUnlinkedEl.replaceChildren();
   flowStageEl.hidden = !levels.length;
   flowUnlinkedSection.hidden = handoffsOnly || !unlinked.length;
-  flowEmptyEl.hidden = state.loading || !!levels.length;
+  flowEmptyEl.hidden = isLoadingInitialBoard(state) || !!levels.length;
   flowEmptyEl.textContent = state.items.length ? t('flow.noHandoffs') : t('flow.noItems');
   flowCountEl.textContent = levels.length ? t('flow.handoffCount', { count: edges.length }) : '';
 
@@ -848,7 +852,7 @@ function render(state: ViewState): void {
   botFilter.value = currentBot;
 
   updateKpiStrip(state);
-  el('loading').textContent = state.loading ? (mode === 'demo' ? t('list.loadingDemo') : t('list.loadingLive')) : '';
+  el('loading').textContent = isLoadingInitialBoard(state) ? (mode === 'demo' ? t('list.loadingDemo') : t('list.loadingLive')) : '';
   el('error').textContent = state.error;
   el('notice').textContent = state.notice;
   el('updated').textContent = state.refreshedAt
@@ -887,7 +891,7 @@ window.addEventListener('blur', () => {
 function renderDeck(state: ViewState): void {
   if (deckPointer !== undefined) return;
   itemsEl.replaceChildren();
-  if (!state.items.length && !state.loading) {
+  if (!state.items.length && !isLoadingInitialBoard(state)) {
     itemsEl.append(node('p', 'hint', state.error ? t('list.noPrev') : t('list.empty')));
     return;
   }
