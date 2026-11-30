@@ -23,6 +23,10 @@ Release asset names start with `orca-activity-deck`. Check the download against 
 - Use an Orca runtime pairing link for remote connections. For Android USB, enable USB debugging, approve the attached Ubuntu host, start its USB bridge and choose **USB Bridge** on the phone.
 - Run desktop builds with Node.js 24 and `npm ci`, followed by `npm test` and `npm run build`. Component build workflows are in `.github/workflows/`.
 
+## Refresh the board
+
+The app refreshes every bot's deck and the open Item every five seconds while visible. A Bot filter only changes which cards are displayed. Opening a card applies its latest status to the board and counts as soon as the detail loads.
+
 ## Reply to Needs You
 
 Open a Needs You Item, choose an option, and select **Submit Reply**. Orca must expose a supported single-choice question with an owner connection.

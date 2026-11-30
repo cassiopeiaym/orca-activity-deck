@@ -4,6 +4,77 @@ import { DemoAdapter, type ItemPort } from '../../../packages/core/src/index.ts'
 import { Controller } from '../src/controller.ts';
 import { validateList, validateChoice, validateStatus, validateRef } from '../src/validation.ts';
 
+test('opening a card updates the same card and counts on the board', async () => {
+  const adapter = new DemoAdapter();
+  const controller = new Controller(adapter);
+  await controller.refresh();
+  controller.setStatusFilter('needs_you');
+  const ref = { botId: 'bot-a', itemUid: 'a-42' };
+  assert.ok(controller.state.items.some(item => item.itemUid === ref.itemUid));
+  await adapter.submitChoice({ ...ref, choiceId: 'now', questionId: 'q-a', expectedVersion: 1, requestId: 'external' });
+  const detail = await controller.select(ref.botId, ref.itemUid);
+  assert.equal(detail.status, 'in_progress');
+  assert.equal(controller.state.scopedItems.find(item => item.itemUid === ref.itemUid)?.status, 'in_progress');
+  assert.ok(!controller.state.items.some(item => item.itemUid === ref.itemUid));
+});
+
+test('a delayed board read cannot undo a newer detail update', async () => {
+  const adapter = new DemoAdapter();
+  let release!: () => void;
+  let captured!: () => void;
+  const capturedPromise = new Promise<void>(resolve => { captured = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const controller = new Controller({
+    listBots: () => adapter.listBots(),
+    listItems: async query => {
+      const page = await adapter.listItems(query);
+      if (query.botId === 'bot-a') { captured(); await gate; }
+      return page;
+    },
+    getItem: ref => adapter.getItem(ref),
+    submitChoice: req => adapter.submitChoice(req),
+    changeItemStatus: req => adapter.changeItemStatus(req)
+  });
+  const board = controller.refresh();
+  await capturedPromise;
+  const ref = { botId: 'bot-a', itemUid: 'a-42' };
+  await adapter.submitChoice({ ...ref, choiceId: 'now', questionId: 'q-a', expectedVersion: 1, requestId: 'external' });
+  await controller.select(ref.botId, ref.itemUid);
+  release();
+  await board;
+  assert.equal(controller.state.items.find(item => item.itemUid === ref.itemUid)?.status, 'in_progress');
+});
+
+test('board sync updates hidden bots and an already open card', async () => {
+  const adapter = new DemoAdapter();
+  let incomingQuestion = false;
+  const newQuestion = (await adapter.getItem({ botId: 'bot-b', itemUid: 'b-42' })).question;
+  const controller = new Controller({
+    listBots: () => adapter.listBots(),
+    listItems: async query => {
+      const page = await adapter.listItems(query);
+      if (!incomingQuestion || query.botId !== 'bot-b') return page;
+      return { ...page, items: page.items.map(item => item.itemUid === 'b-4'
+        ? { ...item, status: 'needs_you', version: item.version + 1, question: newQuestion } : item) };
+    },
+    getItem: ref => adapter.getItem(ref),
+    submitChoice: req => adapter.submitChoice(req),
+    changeItemStatus: req => adapter.changeItemStatus(req)
+  });
+  controller.filter = { botId: 'bot-a' };
+  await controller.refresh();
+  await controller.select('bot-a', 'a-42');
+  const ref = { botId: 'bot-b', itemUid: 'b-42' };
+  await adapter.submitChoice({ ...ref, choiceId: 'now', questionId: 'q-b', expectedVersion: 1, requestId: 'external-b' });
+  await adapter.submitChoice({ botId: 'bot-a', itemUid: 'a-42', choiceId: 'now', questionId: 'q-a', expectedVersion: 1, requestId: 'external-a' });
+  incomingQuestion = true;
+  await controller.sync();
+  assert.equal(controller.state.detail?.status, 'in_progress');
+  controller.setFilter({ botId: ref.botId });
+  assert.equal(controller.state.items.find(item => item.itemUid === ref.itemUid)?.status, 'in_progress');
+  assert.equal(controller.state.items.find(item => item.itemUid === 'b-4')?.status, 'needs_you');
+});
+
 test('late filter response cannot replace newer filter results', async () => {
   const adapter = new DemoAdapter();
   let release!: () => void;

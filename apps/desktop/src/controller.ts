@@ -15,7 +15,8 @@ export class Controller {
   state: ViewState = initialViewState();
   filter: Filter = {};
   onChange: () => void = () => {};
-  private loadedBotId: string | undefined;
+  private itemsByBot = new Map<string, Item[]>();
+  private syncingDetail?: ViewState;
   private generation = 0;
   private detailGeneration = 0;
   private locked = new Set<string>();
@@ -24,32 +25,42 @@ export class Controller {
   private emit() { this.onChange(); }
 
   setStatusFilter(status: Status | undefined): void {
-    this.filter.status = status;
-    this.applyStatusFilter();
+    this.setFilter({ ...this.filter, status });
+  }
+
+  setFilter(filter: Filter): void {
+    this.filter = filter;
+    this.applyFilter();
     this.emit();
   }
 
-  private applyStatusFilter(): void {
-    const { status } = this.filter;
-    const { scopedItems } = this.state;
+  private applyFilter(): void {
+    const { botId, status } = this.filter;
+    const scopedItems = orderedItems(botId ? this.itemsByBot.get(botId) ?? [] : [...this.itemsByBot.values()].flat());
+    this.state.scopedItems = scopedItems;
     this.state.items = status ? scopedItems.filter(item => item.status === status) : scopedItems;
+  }
+
+  async sync(): Promise<void> {
+    const state = this.state;
+    if (state.loading || state.pending) return;
+    const board = this.refresh();
+    const detail = state.detailRef;
+    if (!detail || state.detailLoading || this.syncingDetail === state) return board;
+    this.syncingDetail = state;
+    const openItem = this.select(detail.botId, detail.itemUid, true).catch(() => {}).finally(() => {
+      if (this.syncingDetail === state) this.syncingDetail = undefined;
+    });
+    await Promise.all([board, openItem]);
   }
 
   async refresh(): Promise<void> {
     const ticket = ++this.generation;
-    const { botId } = this.filter;
-    if (botId !== this.loadedBotId) {
-      this.state.scopedItems = [];
-      this.state.items = [];
-      this.state.refreshedAt = null;
-      this.state.partial = false;
-    }
     this.state.loading = true; this.state.error = ''; this.emit();
     try {
       const bots = await this.client.listBots();
       if (ticket !== this.generation) return;
-      const selected = botId ? bots.filter(bot => bot.id === botId) : bots;
-      const results = await Promise.allSettled(selected.map(async bot => {
+      const results = await Promise.allSettled(bots.map(async bot => {
         const items: Item[] = [];
         let cursor: string | undefined;
         let limited = false;
@@ -67,9 +78,17 @@ export class Controller {
       const errors = results.filter(x => x.status === 'rejected').map(x => String(x.reason));
       if (errors.length === results.length && results.length) throw Error(errors.join('; '));
       this.state.bots = bots;
-      this.loadedBotId = botId;
-      this.state.scopedItems = orderedItems(results.flatMap(x => x.status === 'fulfilled' ? x.value.items : []));
-      this.applyStatusFilter();
+      this.itemsByBot = new Map(bots.map(({ id }, i) => {
+        const previous = this.itemsByBot.get(id) ?? [];
+        const result = results[i];
+        if (result.status === 'rejected') return [id, previous];
+        const byUid = new Map(previous.map(item => [item.itemUid, item]));
+        return [id, result.value.items.map(item => {
+          const cached = byUid.get(item.itemUid);
+          return cached && cached.version > item.version ? cached : item;
+        })];
+      }));
+      this.applyFilter();
       this.state.refreshedAt = new Date().toISOString();
       this.state.partial = errors.length > 0 || results.some(x => x.status === 'fulfilled' && x.value.limited);
       this.state.error = errors.length ? t('notice.partial', { error: errors.join('; ') }) : '';
@@ -83,7 +102,7 @@ export class Controller {
     ++this.generation;
     ++this.detailGeneration;
     this.filter = {};
-    this.loadedBotId = undefined;
+    this.itemsByBot.clear();
     this.state = initialViewState();
     this.emit();
   }
@@ -94,7 +113,18 @@ export class Controller {
     this.state.detailLoading = false;
     this.emit();
   }
-  async select(botId: string, itemUid: string): Promise<Item> {
+  private updateCard(item: Item): void {
+    const items = this.itemsByBot.get(item.botId) ?? [];
+    const previous = items.find(entry => entry.itemUid === item.itemUid);
+    if (previous && (previous.version > item.version ||
+        (previous.version === item.version && previous.status === item.status && previous.updatedAt === item.updatedAt))) return;
+    this.itemsByBot.set(item.botId, previous
+      ? items.map(entry => entry === previous ? item : entry)
+      : [...items, item]);
+    this.applyFilter();
+  }
+
+  async select(botId: string, itemUid: string, background = false): Promise<Item> {
     const ref = { botId, itemUid };
     if (!this.state.detailRef || itemKey(this.state.detailRef) !== itemKey(ref)) {
       this.state.detail = null;
@@ -102,21 +132,28 @@ export class Controller {
     }
     this.state.detailRef = ref;
     const ticket = ++this.detailGeneration;
-    this.state.detailLoading = true;
-    this.state.detailError = '';
-    this.emit();
+    if (!background) {
+      this.state.detailLoading = true;
+      this.state.detailError = '';
+      this.emit();
+    }
     try {
       const item = await this.client.getItem(ref);
-      if (ticket === this.detailGeneration) this.state.detail = item;
+      if (ticket === this.detailGeneration && (!background || !this.state.pending)) {
+        this.updateCard(item);
+        if (!background || JSON.stringify(this.state.detail) !== JSON.stringify(item)) this.state.detail = item;
+        this.state.detailError = '';
+      }
       return item;
     } catch (e) {
-      if (ticket === this.detailGeneration) this.state.detailError = String(e);
+      if (ticket === this.detailGeneration && (!background || !this.state.pending)) this.state.detailError = String(e);
       throw e;
     } finally {
       if (ticket === this.detailGeneration) { this.state.detailLoading = false; this.emit(); }
     }
   }
   private async mutate(run: (item: Item) => Promise<MutationResult>, nextStatus?: Status): Promise<MutationResult> {
+    const state = this.state;
     const snapshot = this.state.detail;
     if (!snapshot) throw Error('No selected Item');
     const selectionTicket = this.detailGeneration;
@@ -127,14 +164,26 @@ export class Controller {
     let attempted = false;
     try {
       const latest = await this.client.getItem({ botId: snapshot.botId, itemUid: snapshot.itemUid });
-      if (latest.version !== snapshot.version) { if (selectionTicket === this.detailGeneration) this.state.detail = latest; throw Error('Stale item version; review latest details'); }
+      if (latest.version !== snapshot.version) {
+        if (selectionTicket === this.detailGeneration) {
+          this.state.detail = latest;
+          this.updateCard(latest);
+        }
+        throw Error('Stale item version; review latest details');
+      }
       attempted = true;
       let result = await run(latest);
       unresolved = result.kind === 'unknown';
       // Re-read even for confirmed results; unknown is never silently treated as success.
       try {
         const fresh = await this.client.getItem({ botId: snapshot.botId, itemUid: snapshot.itemUid });
-        if (selectionTicket === this.detailGeneration) this.state.detail = fresh;
+        if (selectionTicket === this.detailGeneration) {
+          this.state.detail = fresh;
+        }
+        if (this.state === state) {
+          this.updateCard(fresh);
+          this.emit();
+        }
         if (nextStatus && fresh.status !== nextStatus) {
           unresolved = true;
           result = { kind: 'unknown', requestId: result.requestId };

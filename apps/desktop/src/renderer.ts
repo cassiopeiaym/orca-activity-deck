@@ -45,8 +45,7 @@ const { mode } = connection;
 const requiresConnection = mode === 'remote' || mode === 'usb';
 const waitsForOwner = mode === 'remote' && !connection.pair;
 let connected = !requiresConnection;
-let checkViewerConnection: (() => Promise<void>) | undefined;
-let checkUsbConnection: ((refresh?: boolean) => Promise<void>) | undefined;
+let syncConnection: (() => Promise<void>) | undefined;
 let usbInterrupted = false;
 let activeConnection: RemoteStatus | null = null;
 const controller = new Controller(window.orcaDemo);
@@ -1022,7 +1021,7 @@ if (requiresConnection) {
     void controller.refresh();
   }
 
-  async function checkConnection(refreshCurrent = false): Promise<void> {
+  async function checkConnection(): Promise<void> {
     if (checking || disconnecting || usbConnecting) return;
     checking = true;
     try {
@@ -1037,19 +1036,12 @@ if (requiresConnection) {
           showDisconnected();
         }
       } else if (server.address === activeConnection?.address) {
-        const recovered = usbInterrupted;
-        if (recovered) {
+        if (usbInterrupted) {
           usbInterrupted = false;
           syncModeChrome();
           render(controller.state);
         }
-        if (recovered || refreshCurrent || waitsForOwner) {
-          void controller.refresh();
-          const detailRef = controller.state.detailRef;
-          if (usb && detailRef && !controller.state.pending) {
-            readDetail(detailRef);
-          }
-        }
+        void controller.sync();
       } else {
         showConnection(server);
       }
@@ -1061,14 +1053,7 @@ if (requiresConnection) {
   }
 
   showDisconnected();
-  if (waitsForOwner) checkViewerConnection = checkConnection;
-  if (usb) {
-    checkUsbConnection = checkConnection;
-    setInterval(() => { if (!document.hidden) void checkConnection(); }, 5_000);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void checkConnection(true);
-    });
-  }
+  if (waitsForOwner || usb) syncConnection = checkConnection;
 
   const disconnect = connection.disconnect;
   if (disconnect) {
@@ -1135,8 +1120,7 @@ function filterChanged(): void {
   if (controller.filter.botId === botId) {
     controller.setStatusFilter(status);
   } else {
-    controller.filter = { botId, status };
-    if (connected) void controller.refresh();
+    controller.setFilter({ botId, status });
   }
 }
 botFilter.addEventListener('change', filterChanged);
@@ -1147,19 +1131,11 @@ document.querySelectorAll<HTMLButtonElement>('[data-quick-status]').forEach(chip
     filterChanged();
   });
 });
-el('refresh').addEventListener('click', () => {
-  if (checkUsbConnection) {
-    void checkUsbConnection(true);
-    return;
-  }
-  if (checkViewerConnection) {
-    void checkViewerConnection();
-    return;
-  }
-  if (!connected) return;
-  void controller.refresh();
-  if (controller.state.detailRef) readDetail(controller.state.detailRef);
-});
+function syncBoard(): void {
+  if (syncConnection) void syncConnection();
+  else if (connected) void controller.sync();
+}
+el('refresh').addEventListener('click', syncBoard);
 
 async function initialize(): Promise<void> {
   const nativeLanguage = window.orcaLanguage;
@@ -1181,9 +1157,8 @@ if (!window.orcaLanguage) {
     if (event.key === localeStorageKey || event.key === null) applyLanguage(readStoredLocale() ?? defaultLocale);
   });
 }
-setInterval(() => {
-  if (document.hidden) return;
-  if (checkUsbConnection) void checkUsbConnection(true);
-  else if (checkViewerConnection) void checkViewerConnection();
-  else if (connected) void controller.refresh();
-}, 30_000);
+function syncVisibleBoard(): void {
+  if (!document.hidden) syncBoard();
+}
+document.addEventListener('visibilitychange', syncVisibleBoard);
+setInterval(syncVisibleBoard, 5_000);
