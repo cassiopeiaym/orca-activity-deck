@@ -22,6 +22,11 @@ declare global {
   interface Window {
     orcaDemo: ItemPort;
     orcaLanguage?: { load(): Promise<Locale | undefined>; save(locale: Locale): Promise<void> };
+    orcaFullscreen?: {
+      get(): Promise<boolean>;
+      set(active: boolean): Promise<boolean | void>;
+      onChange?(callback: (active: boolean) => void): void;
+    };
     orcaConnection: {
       mode: 'demo' | 'remote' | 'live' | 'usb';
       toggleMode(): Promise<void>;
@@ -71,6 +76,9 @@ const settingsOpenBtn = el('settings-open') as HTMLButtonElement;
 const settingsCloseBtn = el('settings-close') as HTMLButtonElement;
 const commandMenu = el('command-menu') as HTMLDetailsElement;
 const menuToggle = el('command-menu-toggle');
+const fullscreenButton = el('fullscreen-toggle') as HTMLButtonElement;
+const nativeFullscreen = window.orcaFullscreen;
+let fullscreenActive = false;
 const onboardingBanner = el('onboarding-banner');
 const onboardingDemoBtn = el('onboarding-demo-btn') as HTMLButtonElement;
 const workspaceShell = el('workspace-shell');
@@ -193,6 +201,7 @@ function applyLanguage(locale: Locale): void {
     btn.setAttribute('aria-pressed', String(btn.dataset.setLang === locale));
   });
   handoffsOnlyBtn.textContent = t(handoffsOnly ? 'action.allFlows' : 'action.handoffsOnly');
+  showFullscreen(fullscreenActive);
   syncModeChrome();
   renderedDetail = undefined;
   render(controller.state);
@@ -334,6 +343,39 @@ commandMenu.addEventListener('click', event => {
 });
 document.addEventListener('click', event => {
   if (event.target instanceof Node && !commandMenu.contains(event.target)) commandMenu.open = false;
+});
+
+function showFullscreen(active: boolean): void {
+  fullscreenActive = active;
+  document.body.classList.toggle('window-fullscreen', active);
+  fullscreenButton.setAttribute('aria-pressed', String(active));
+  fullscreenButton.textContent = t(active ? 'action.exitFullscreen' : 'action.enterFullscreen');
+}
+
+if (nativeFullscreen) {
+  fullscreenButton.hidden = false;
+  nativeFullscreen.onChange?.(showFullscreen);
+  void nativeFullscreen.get().then(showFullscreen).catch(console.error);
+} else if (document.fullscreenEnabled) {
+  fullscreenButton.hidden = false;
+  document.addEventListener('fullscreenchange', () => showFullscreen(!!document.fullscreenElement));
+}
+fullscreenButton.addEventListener('click', async () => {
+  fullscreenButton.disabled = true;
+  try {
+    if (nativeFullscreen) {
+      const active = await nativeFullscreen.set(!fullscreenActive);
+      if (typeof active === 'boolean') showFullscreen(active);
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    }
+  } catch {
+    el('error').textContent = t('action.fullscreenUnavailable');
+  } finally {
+    fullscreenButton.disabled = false;
+  }
 });
 document.querySelectorAll<HTMLButtonElement>('.settings-tab').forEach(btn => {
   btn.addEventListener('click', () => {

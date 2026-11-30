@@ -11,6 +11,7 @@ type NativeEvent =
   | SocketEvent
   | {kind: 'pairing'; value?: string}
   | {kind: 'usbSettings'; value?: string}
+  | {kind: 'fullscreen'; value?: string}
   | {kind: 'usbResult'; value?: string};
 const receivers = new Map<string, (event: NativeEvent) => void>();
 if (bridge) {
@@ -22,7 +23,9 @@ if (bridge) {
 const dial: Dial = (endpoint, receive) => {
   if (!bridge) throw new Error('Android System WebView를 업데이트해 주세요.');
   const id = crypto.randomUUID();
-  receivers.set(id, event => { if (event.kind !== 'pairing' && event.kind !== 'usbSettings' && event.kind !== 'usbResult') receive(event); });
+  receivers.set(id, event => {
+    if (event.kind === 'opened' || event.kind === 'text' || event.kind === 'failed') receive(event);
+  });
   bridge.postMessage(JSON.stringify({kind: 'open', id, endpoint}));
   return {
     send: value => bridge.postMessage(JSON.stringify({kind: 'send', id, value})),
@@ -74,11 +77,11 @@ let usbRestoration: Promise<void> | undefined;
 let usbTarget: UsbBridgeAdapter | undefined;
 let usbGeneration = 0;
 
-function nativeStorage(
-  kind: 'loadPairing' | 'savePairing' | 'clearPairing' | 'loadUsbSettings' | 'saveUsbSettings',
+function nativeSetting(
+  kind: 'loadPairing' | 'savePairing' | 'clearPairing' | 'loadUsbSettings' | 'saveUsbSettings' | 'getFullscreen' | 'setFullscreen',
   value?: string
 ): Promise<string | null> {
-  const replyKind = kind.endsWith('UsbSettings') ? 'usbSettings' : 'pairing';
+  const replyKind = kind.endsWith('Fullscreen') ? 'fullscreen' : kind.endsWith('UsbSettings') ? 'usbSettings' : 'pairing';
   if (!bridge) return Promise.resolve(null);
   return new Promise(resolve => {
     const id = crypto.randomUUID();
@@ -94,8 +97,19 @@ function nativeStorage(
   });
 }
 
+if (bridge) {
+  window.orcaFullscreen = {
+    get: async () => (await nativeSetting('getFullscreen')) === 'true',
+    set: async active => {
+      const result = await nativeSetting('setFullscreen', String(active));
+      if (result === null) throw new Error('Fullscreen request failed.');
+      return result === 'true';
+    }
+  };
+}
+
 async function restorePairing() {
-  const code = await nativeStorage('loadPairing');
+  const code = await nativeSetting('loadPairing');
   if (!code) return;
   try {
     const paired = await pairAndroid(code, dial, true);
@@ -109,7 +123,7 @@ async function restorePairing() {
 
 async function restoreUsbSettings(): Promise<void> {
   const generation = usbGeneration;
-  const saved = await nativeStorage('loadUsbSettings');
+  const saved = await nativeSetting('loadUsbSettings');
   if (generation !== usbGeneration || saved === 'paused') return;
   remembered = true;
   try {
@@ -155,7 +169,7 @@ async function connectUsb(portInput: string | number, tokenInput?: string) {
   usbTarget = candidate;
   active = candidate;
   address = `${health.address} (USB :${port})`;
-  remembered = await nativeStorage('saveUsbSettings', JSON.stringify({port, token})) === 'saved';
+  remembered = await nativeSetting('saveUsbSettings', JSON.stringify({port, token})) === 'saved';
   return {address, remembered};
 }
 
@@ -192,7 +206,7 @@ window.orcaConnection = {
       const paired = await pairAndroid(code, dial, false, endpointOverride);
       active = paired.adapter;
       address = paired.address;
-      remembered = await nativeStorage('savePairing', paired.savedCode) === 'saved';
+      remembered = await nativeSetting('savePairing', paired.savedCode) === 'saved';
       return {address, remembered};
     }
   } : {}),
@@ -204,10 +218,10 @@ window.orcaConnection = {
       ++usbGeneration;
       usbTarget = undefined;
       usbRestoration = Promise.resolve();
-      await nativeStorage('saveUsbSettings', 'paused');
+      await nativeSetting('saveUsbSettings', 'paused');
     }
     if (remoteMode) {
-      await nativeStorage('clearPairing');
+      await nativeSetting('clearPairing');
       restoration = Promise.resolve();
     }
   }

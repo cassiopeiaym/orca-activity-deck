@@ -39,6 +39,7 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
     private static final int MAX_TEXT = 8_388_608;
     private static final int MAX_USB_REQUEST_BODY = 32_768;
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
+    private final MainActivity activity;
     private final String origin;
     private final AndroidPairingStore pairingStore;
     private final AndroidPairingStore usbSettings;
@@ -63,7 +64,8 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
         return client;
     }
 
-    OrcaSocketBridge(WebView view, String origin, AndroidPairingStore pairingStore) {
+    OrcaSocketBridge(MainActivity activity, WebView view, String origin, AndroidPairingStore pairingStore) {
+        this.activity = activity;
         this.origin = origin;
         this.pairingStore = pairingStore;
         usbSettings = new AndroidPairingStore(view.getContext(), "orca_usb", "orca-usb-bridge-settings");
@@ -105,6 +107,16 @@ final class OrcaSocketBridge implements WebViewCompat.WebMessageListener {
                 case "saveUsbSettings" -> {
                     String value = input.getString("value");
                     post(reply, id, "usbSettings", value.length() <= 2048 && usbSettings.save(value) ? "saved" : null);
+                }
+                case "getFullscreen" -> post(reply, id, "fullscreen", Boolean.toString(activity.immersiveEnabled()));
+                case "setFullscreen" -> {
+                    String value = input.getString("value");
+                    if (!"true".equals(value) && !"false".equals(value)) {
+                        post(reply, id, "failed", null);
+                        return;
+                    }
+                    activity.setImmersiveEnabled(Boolean.parseBoolean(value));
+                    post(reply, id, "fullscreen", value);
                 }
                 case "usbFetch" -> usbFetch(id, input, reply);
                 default -> post(reply, id, "failed", null);

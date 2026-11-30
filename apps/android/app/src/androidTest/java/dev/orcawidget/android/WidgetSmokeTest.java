@@ -3,6 +3,7 @@ package dev.orcawidget.android;
 import android.content.Context;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.WindowInsets;
 import android.webkit.WebView;
 
 import androidx.test.core.app.ActivityScenario;
@@ -26,10 +27,53 @@ import static org.junit.Assert.fail;
 @RunWith(AndroidJUnit4.class)
 public final class WidgetSmokeTest {
     @Before
-    public void clearUsbSettings() {
+    public void clearWindowAndUsbSettings() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        context.getSharedPreferences("orca_app", Context.MODE_PRIVATE).edit().remove("usb_mode").commit();
+        context.getSharedPreferences("orca_app", Context.MODE_PRIVATE).edit()
+                .remove("usb_mode").remove("immersive").commit();
         context.getSharedPreferences("orca_usb", Context.MODE_PRIVATE).edit().remove("credential").commit();
+    }
+
+    @Test
+    public void fullscreenHidesSystemBarsAndSurvivesActivityRecreation() throws InterruptedException {
+        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            waitFor(app, "document.querySelectorAll('.item-row').length === 6 && !document.getElementById('fullscreen-toggle').hidden");
+            waitForSystemBars(app, true);
+            toggleFullscreen(app);
+            waitFor(app, "document.getElementById('fullscreen-toggle').getAttribute('aria-pressed') === 'true'");
+            waitForSystemBars(app, false);
+            evaluate(app, "document.getElementById('view-flow-btn').click();");
+            waitFor(app, "!document.getElementById('flow-stage').hidden");
+            evaluate(app, "document.getElementById('view-deck-btn').click();");
+            app.recreate();
+            waitFor(app, "document.getElementById('fullscreen-toggle').getAttribute('aria-pressed') === 'true'");
+            waitForSystemBars(app, false);
+            toggleFullscreen(app);
+            waitFor(app, "document.getElementById('fullscreen-toggle').getAttribute('aria-pressed') === 'false'");
+            waitForSystemBars(app, true);
+        }
+    }
+
+    private static void toggleFullscreen(ActivityScenario<MainActivity> app) throws InterruptedException {
+        evaluate(app, """
+                document.getElementById('command-menu-toggle').click();
+                document.getElementById('fullscreen-toggle').click();
+                """);
+    }
+
+    private static void waitForSystemBars(ActivityScenario<MainActivity> app, boolean visible) throws InterruptedException {
+        long deadline = SystemClock.elapsedRealtime() + 10000;
+        do {
+            AtomicReference<Boolean> matched = new AtomicReference<>(false);
+            app.onActivity(activity -> {
+                WindowInsets insets = activity.getWindow().getDecorView().getRootWindowInsets();
+                matched.set(insets != null && insets.isVisible(WindowInsets.Type.statusBars()) == visible
+                        && insets.isVisible(WindowInsets.Type.navigationBars()) == visible);
+            });
+            if (matched.get()) return;
+            Thread.sleep(200);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        fail("Status and navigation bar visibility did not become " + visible);
     }
 
     @Test

@@ -62,6 +62,22 @@ function registerIpc(): void {
       rmSync(temporary, { force: true });
     }
   });
+  ipcMain.handle('app:get-fullscreen', (event, ...args: unknown[]) => {
+    authorized(event);
+    if (args.length) throw Error('Invalid request shape');
+    const target = window!;
+    return target.isFullScreen() || process.platform === 'darwin' && target.isSimpleFullScreen();
+  });
+  ipcMain.handle('app:set-fullscreen', (event, ...args: unknown[]) => {
+    authorized(event);
+    if (args.length !== 1 || typeof args[0] !== 'boolean') throw Error('Invalid fullscreen state');
+    const target = window!;
+    if (process.platform === 'darwin' && !target.isFullScreen()) {
+      target.setSimpleFullScreen(args[0]);
+      return target.isSimpleFullScreen();
+    }
+    target.setFullScreen(args[0]);
+  });
   ipcMain.handle('app:toggle-mode', (event, ...args: unknown[]) => {
     authorized(event);
     if (args.length) throw Error('Invalid request shape');
@@ -115,6 +131,9 @@ async function createWindow(): Promise<void> {
     }
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const target = window;
+  target.on('enter-full-screen', () => target.webContents.send('app:fullscreen-changed', true));
+  target.on('leave-full-screen', () => target.webContents.send('app:fullscreen-changed', false));
   window.webContents.on('will-navigate', (event, url) => { if (url !== trustedURL) event.preventDefault(); });
   await window.loadFile(file);
   if (liveMode && process.env.ORCA_SMOKE_TEST === 'live') {

@@ -98,6 +98,9 @@ body {
 body.platform-mac .command-bar {
   padding-left: 84px;
 }
+body.platform-mac.window-fullscreen .command-bar {
+  padding-left: 18px;
+}
 .command-bar button,
 .command-bar a,
 .command-bar input,

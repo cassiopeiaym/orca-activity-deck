@@ -14,6 +14,13 @@ contextBridge.exposeInMainWorld('orcaLanguage', Object.freeze({
   load: () => ipcRenderer.invoke('app:get-locale'),
   save: (locale: Locale) => ipcRenderer.invoke('app:set-locale', locale)
 }));
+contextBridge.exposeInMainWorld('orcaFullscreen', Object.freeze({
+  get: () => ipcRenderer.invoke('app:get-fullscreen'),
+  set: (active: boolean) => ipcRenderer.invoke('app:set-fullscreen', active),
+  onChange: (callback: (active: boolean) => void) => {
+    ipcRenderer.on('app:fullscreen-changed', (_event, active: boolean) => callback(active));
+  }
+}));
 
 const mode = process.argv.includes('--orca-widget-mode=remote') ? 'remote' :
   process.argv.includes('--orca-widget-mode=live') ? 'live' : 'demo';
