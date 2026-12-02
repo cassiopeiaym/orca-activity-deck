@@ -44,16 +44,23 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm test
       - run: npx --no-install tsc -p apps/android/web/tsconfig.json
+      - name: Set up Java and cache Gradle dependencies
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            apps/android/**/*.gradle
+            apps/android/**/gradle.properties
+            apps/android/gradle/wrapper/gradle-wrapper.properties
       - name: Build the debug APK
         working-directory: apps/android
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify the installed app on Android 15
         run: |
           set -euo pipefail
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
-          export JAVA_HOME="$JAVA_HOME_17_X64"
           image='system-images;android-35;google_apis;x86_64'
           manager=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -1)
           test -n "$manager"
@@ -70,14 +77,17 @@ jobs:
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -avd widget-check -no-window -no-audio \
-            -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 -partition-size 2048 \
+            -no-boot-anim -no-snapshot -gpu swangle -cores "$(nproc)" -memory 4096 -partition-size 2048 \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           bridge_pid=''
           cleanup() {
             result=$?
             if (( result )); then
-              adb logcat -d -s TestRunner:I ActivityManager:W AndroidRuntime:E | tail -120 || true
+              adb logcat -d -s TestRunner:I ActivityManager:W AndroidRuntime:E chromium:W cr_WebView:W \
+                > "$RUNNER_TEMP/android-logcat.log" || true
+              tail -120 "$RUNNER_TEMP/android-logcat.log" || true
+              adb shell dumpsys activity lastanr > "$RUNNER_TEMP/android-anr.log" || true
               tail -100 "$RUNNER_TEMP/emulator.log" || true
             fi
             if [[ -n "$bridge_pid" ]]; then kill "$bridge_pid" 2>/dev/null || true; fi
@@ -102,7 +112,7 @@ jobs:
           bridge_pid=$!
           timeout 20s bash -c 'until curl --fail --silent -H "X-Orca-Bridge-Token: $1" http://127.0.0.1:18765/api/health >/dev/null; do kill -0 "$2" || exit 1; sleep 1; done' _ "$usb_test_token" "$bridge_pid"
           adb reverse tcp:18765 tcp:18765
-          adb shell am instrument -w -e usbTestToken "$usb_test_token" \
+          timeout 6m adb shell am instrument -w -r -e usbTestToken "$usb_test_token" \
             dev.orcawidget.android.test/androidx.test.runner.AndroidJUnitRunner \
             | tee "$RUNNER_TEMP/android-test.log"
           grep -F 'OK (9 tests)' "$RUNNER_TEMP/android-test.log"
@@ -131,6 +141,8 @@ jobs:
           path: |
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/android-test.log
+            ${{ runner.temp }}/android-logcat.log
+            ${{ runner.temp }}/android-anr.log
             ${{ runner.temp }}/usb-bridge.log
           if-no-files-found: ignore
           retention-days: 7

@@ -1,4 +1,5 @@
 import { Controller, type ViewState } from './controller.ts';
+import { createDeckRenderer } from './deck-view.ts';
 import { buildFlowGraph, type FlowEdge, type FlowStep } from './flow-graph.ts';
 import { itemKey, waitingNoteLimit } from '../../../packages/core/src/index.ts';
 import type { Bot, HandoffLink, ItemPort, Item, Ref, Status } from '../../../packages/core/src/index.ts';
@@ -101,14 +102,6 @@ let activeView: 'deck' | 'flow' = readStoredView();
 let handoffsOnly = false;
 
 let activeFlowEdges: FlowEdge[] = [];
-
-const statusRank: Record<Status, number> = {
-  needs_you: 0,
-  in_progress: 1,
-  waiting: 2,
-  planned: 3,
-  closed: 4
-};
 
 function readStoredView(): 'deck' | 'flow' {
   try {
@@ -418,16 +411,11 @@ document.querySelectorAll<HTMLButtonElement>('[data-set-glow]').forEach(btn => {
   });
 });
 
-function sortDeckItems(items: Item[]): Item[] {
-  return [...items].sort((a, b) => {
-    const rankDiff = statusRank[a.status] - statusRank[b.status];
-    if (rankDiff !== 0) return rankDiff;
-    if (a.status === 'needs_you' && b.status === 'needs_you') {
-      return (a.question?.createdAt ?? a.updatedAt).localeCompare(b.question?.createdAt ?? b.updatedAt);
-    }
-    return b.updatedAt.localeCompare(a.updatedAt);
-  });
-}
+const renderDeckView = createDeckRenderer(itemsEl, shortTime, item => {
+  lastFocusedPadKey = itemKey(item);
+  openDetailModal(item.status);
+  readDetail(item);
+});
 
 function resolveBotName(botId: string, bots: Bot[]): string {
   return bots.find(b => b.id === botId)?.name ?? botId;
@@ -873,7 +861,7 @@ itemsEl.addEventListener('pointerdown', event => {
 });
 function finishDeckPointer(event: PointerEvent): void {
   if (event.pointerId !== deckPointer) return;
-  // Wait until the click for this gesture has been dispatched before replacing cards.
+  // Wait until the click for this gesture has been dispatched before moving cards.
   requestAnimationFrame(() => {
     if (event.pointerId !== deckPointer) return;
     deckPointer = undefined;
@@ -890,88 +878,8 @@ window.addEventListener('blur', () => {
 
 function renderDeck(state: ViewState): void {
   if (deckPointer !== undefined) return;
-  itemsEl.replaceChildren();
-  if (!state.items.length && !isLoadingInitialBoard(state)) {
-    itemsEl.append(node('p', 'hint', state.error ? t('list.noPrev') : t('list.empty')));
-    return;
-  }
-
-  const botMap = new Map(state.bots.map(bot => [bot.id, bot.name]));
-  const grouped = new Map<string, Item[]>();
-  for (const item of state.items) {
-    const bucket = grouped.get(item.botId);
-    if (bucket) bucket.push(item);
-    else grouped.set(item.botId, [item]);
-  }
-
-  const decks = [...grouped.entries()]
-    .map(([botId, list]) => {
-      const sorted = sortDeckItems(list);
-      const needsCount = sorted.filter(x => x.status === 'needs_you').length;
-      const latestAt = sorted.reduce((acc, item) => (item.updatedAt > acc ? item.updatedAt : acc), '');
-      return { botId, botName: botMap.get(botId) ?? botId, items: sorted, needsCount, latestAt };
-    })
-    .sort((a, b) => {
-      if (a.needsCount !== b.needsCount) return b.needsCount - a.needsCount;
-      return b.latestAt.localeCompare(a.latestAt);
-    });
-
-  for (const deck of decks) {
-    const section = node('section', 'bot-deck');
-    section.dataset.botId = deck.botId;
-    section.dataset.hasNeeds = String(deck.needsCount > 0);
-
-    const head = node('div', 'bot-deck-head');
-    const titleWrap = node('div', 'bot-deck-title');
-    titleWrap.append(node('span', 'bot-led'), node('h3', '', deck.botName), node('span', 'bot-id-tag', deck.botId));
-
-    const counters = node('div', 'bot-deck-counters');
-    const byStatus: Partial<Record<Status, number>> = {};
-    for (const item of deck.items) byStatus[item.status] = (byStatus[item.status] ?? 0) + 1;
-    for (const status of ['needs_you', 'in_progress', 'waiting', 'planned', 'closed'] as Status[]) {
-      const c = byStatus[status];
-      if (!c) continue;
-      const badge = node('span', 'deck-badge', `${statusText(status)} ${c}`);
-      badge.dataset.status = status;
-      counters.append(badge);
-    }
-    head.append(titleWrap, counters);
-
-    const pads = node('div', 'bot-pads');
-    for (const item of deck.items) {
-      const button = node('button', 'item-row pad') as HTMLButtonElement;
-      button.type = 'button';
-      button.dataset.itemKey = itemKey(item);
-      button.dataset.status = item.status;
-      button.setAttribute('aria-label', `${deck.botName} #${item.displayNumber} ${item.title}`);
-      button.setAttribute('aria-pressed', String(state.detail?.botId === item.botId && state.detail?.itemUid === item.itemUid));
-
-      const top = node('div', 'pad-top');
-      const statusPill = node('span', 'pad-status-pill');
-      statusPill.append(node('span', 'pad-led'), node('span', '', statusText(item.status)));
-      top.append(node('span', 'pad-number', `#${item.displayNumber}`), statusPill);
-
-      const footer = node('div', 'pad-footer');
-      footer.append(node('span', 'item-meta', shortTime(item.updatedAt)));
-      if (item.status === 'needs_you' && item.question) {
-        footer.append(node('span', 'pad-cue', t('pad.replyNeeded')));
-      } else if (item.waitingNote) {
-        footer.append(node('span', 'pad-cue', t('pad.hasReason')));
-      }
-
-      button.append(top, node('span', 'item-title', item.title), footer);
-      button.addEventListener('click', () => {
-        lastFocusedPadKey = itemKey(item);
-        openDetailModal(item.status);
-        readDetail(item);
-      });
-      pads.append(button);
-    }
-
-    section.append(head, pads);
-    itemsEl.append(section);
-  }
-
+  const emptyMessage = isLoadingInitialBoard(state) ? undefined : t(state.error ? 'list.noPrev' : 'list.empty');
+  renderDeckView(state, emptyMessage);
 }
 
 if (typeof ResizeObserver !== 'undefined') {

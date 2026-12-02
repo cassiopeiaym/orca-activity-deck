@@ -10,8 +10,8 @@ android {
         applicationId 'dev.orcawidget.android'
         minSdk 26
         targetSdk 36
-        versionCode 19
-        versionName '0.5.5-launchpad'
+        versionCode 20
+        versionName '0.5.6-launchpad'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 

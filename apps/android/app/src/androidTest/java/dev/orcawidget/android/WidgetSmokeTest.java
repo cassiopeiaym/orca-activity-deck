@@ -10,6 +10,9 @@ import android.webkit.WebView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.json.JSONObject;
 import org.junit.Before;
@@ -28,6 +31,8 @@ import static org.junit.Assume.assumeTrue;
 
 @RunWith(AndroidJUnit4.class)
 public final class WidgetSmokeTest {
+    private static final long UI_TIMEOUT_MS = 30_000;
+
     @Before
     public void clearWindowAndUsbSettings() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -38,7 +43,7 @@ public final class WidgetSmokeTest {
 
     @Test
     public void fullscreenHidesSystemBarsAndSurvivesActivityRecreation() throws InterruptedException {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6 && !document.getElementById('fullscreen-toggle').hidden");
             waitForSystemBars(app, true);
             assertTopChrome(16);
@@ -84,14 +89,14 @@ public final class WidgetSmokeTest {
                 y, expected, samples[0], samples[1], samples[2]));
     }
 
-    private static void toggleFullscreen(ActivityScenario<MainActivity> app) throws InterruptedException {
+    private static void toggleFullscreen(WidgetActivity app) throws InterruptedException {
         evaluate(app, """
                 document.getElementById('command-menu-toggle').click();
                 document.getElementById('fullscreen-toggle').click();
                 """);
     }
 
-    private static void waitForSystemBars(ActivityScenario<MainActivity> app, boolean visible) throws InterruptedException {
+    private static void waitForSystemBars(WidgetActivity app, boolean visible) throws InterruptedException {
         long deadline = SystemClock.elapsedRealtime() + 10000;
         do {
             AtomicReference<Boolean> matched = new AtomicReference<>(false);
@@ -108,7 +113,7 @@ public final class WidgetSmokeTest {
 
     @Test
     public void filtersAndAnswersDemoItem() throws InterruptedException {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6");
             evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();");
             waitFor(app, "!document.getElementById('settings-panel').hidden");
@@ -159,7 +164,7 @@ public final class WidgetSmokeTest {
 
     @Test
     public void switchesDeckAndFlowFromTheCommandBar() throws InterruptedException {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6");
             assertEquals("true", evaluate(app, """
                     const bar = document.querySelector('.command-bar');
@@ -208,7 +213,7 @@ public final class WidgetSmokeTest {
 
     @Test
     public void remoteModeRejectsInvalidLinkAndPublicEndpoint() throws InterruptedException {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             waitFor(app, "!!window.OrcaAndroidTransport && !document.getElementById('mode-switch').hidden");
             evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('mode-switch').click();");
             waitFor(app, "location.search === '?mode=remote' && !document.getElementById('remote-connect').hidden");
@@ -231,7 +236,7 @@ public final class WidgetSmokeTest {
 
     @Test
     public void keepsSelectedLanguageAcrossTabsModesAndActivityRestart() throws InterruptedException {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6");
             evaluate(app, """
                     document.getElementById('command-menu-toggle').click(); document.getElementById('settings-open').click();
@@ -265,7 +270,7 @@ public final class WidgetSmokeTest {
                     """);
             evaluate(app, "document.getElementById('view-deck-btn').click();");
         }
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             waitFor(app, "document.querySelectorAll('.item-row').length === 6 && document.documentElement.lang === 'en'");
         }
     }
@@ -280,7 +285,7 @@ public final class WidgetSmokeTest {
             assertTrue(store.save(fixture));
             assertFalse(settings.getString("credential", "").contains(fixture));
             assertEquals(fixture, new AndroidPairingStore(context).load());
-            try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+            try (WidgetActivity app = new WidgetActivity()) {
                 waitFor(app, "location.search === '?mode=remote' && !document.getElementById('remote-connect').hidden");
             }
             assertTrue(store.clear());
@@ -292,7 +297,7 @@ public final class WidgetSmokeTest {
 
     @Test
     public void usbModeSwitchesCleanlyAndRejectsNonLoopbackFetch() throws InterruptedException {
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             openUsbMode(app);
             evaluate(app, """
                     const bridge = window.OrcaAndroidTransport;
@@ -312,7 +317,7 @@ public final class WidgetSmokeTest {
     public void manuallyConnectsAndReconnectsToUsbBridge() throws InterruptedException {
         String token = InstrumentationRegistry.getArguments().getString("usbTestToken");
         assertTrue("Start the token-protected demo USB bridge before running this test", token != null && !token.isEmpty());
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             openUsbMode(app);
             connectUsbBridge(app, token);
             app.recreate();
@@ -373,7 +378,7 @@ public final class WidgetSmokeTest {
         String token = args.getString("orcaUsbToken");
         String itemTitle = args.getString("orcaUsbItemTitle");
         assumeTrue("Requires an isolated Orca runtime with a pending synthetic Item", token != null && itemTitle != null);
-        try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
+        try (WidgetActivity app = new WidgetActivity()) {
             openUsbMode(app);
             evaluate(app, "document.getElementById('usb-token').value = " + JSONObject.quote(token) + ";"
                     + "document.getElementById('usb-submit').click();");
@@ -390,7 +395,7 @@ public final class WidgetSmokeTest {
         }
     }
 
-    private static void openUsbMode(ActivityScenario<MainActivity> app) throws InterruptedException {
+    private static void openUsbMode(WidgetActivity app) throws InterruptedException {
         waitFor(app, "!!window.OrcaAndroidTransport && !document.getElementById('usb-mode-switch').hidden");
         evaluate(app, "document.getElementById('command-menu-toggle').click(); document.getElementById('usb-mode-switch').click();");
         waitFor(app, """
@@ -400,7 +405,7 @@ public final class WidgetSmokeTest {
                 """);
     }
 
-    private static void connectUsbBridge(ActivityScenario<MainActivity> app, String token) throws InterruptedException {
+    private static void connectUsbBridge(WidgetActivity app, String token) throws InterruptedException {
         evaluate(app, "document.getElementById('usb-token').value = " + JSONObject.quote(token) + ";"
                 + "document.getElementById('usb-submit').click();");
         waitFor(app, """
@@ -410,16 +415,21 @@ public final class WidgetSmokeTest {
                 """);
     }
 
-    private static void waitFor(ActivityScenario<MainActivity> app, String condition) throws InterruptedException {
-        long deadline = SystemClock.elapsedRealtime() + 20000;
+    private static void waitFor(WidgetActivity app, String condition) throws InterruptedException {
+        long deadline = SystemClock.elapsedRealtime() + UI_TIMEOUT_MS;
         do {
-            if ("true".equals(evaluate(app, "return (" + condition + ");"))) return;
-            Thread.sleep(250);
+            if ("true".equals(evaluate(app, "return (" + condition + ");", deadline))) return;
+            long remainingMs = deadline - SystemClock.elapsedRealtime();
+            if (remainingMs > 0) Thread.sleep(Math.min(250, remainingMs));
         } while (SystemClock.elapsedRealtime() < deadline);
         fail("Android Widget demo did not reach the expected state: " + condition);
     }
 
-    private static String evaluate(ActivityScenario<MainActivity> app, String script) throws InterruptedException {
+    private static String evaluate(WidgetActivity app, String script) throws InterruptedException {
+        return evaluate(app, script, SystemClock.elapsedRealtime() + UI_TIMEOUT_MS);
+    }
+
+    private static String evaluate(WidgetActivity app, String script, long deadline) throws InterruptedException {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
         app.onActivity(activity -> {
@@ -429,7 +439,43 @@ public final class WidgetSmokeTest {
                 done.countDown();
             });
         });
-        assertTrue("Widget WebView did not respond", done.await(5, TimeUnit.SECONDS));
+        long remainingMs = Math.max(0, deadline - SystemClock.elapsedRealtime());
+        assertTrue("Widget WebView did not respond before the test deadline", done.await(remainingMs, TimeUnit.MILLISECONDS));
         return result.get();
+    }
+
+    private static final class WidgetActivity implements AutoCloseable {
+        private final ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class);
+
+        void onActivity(ActivityScenario.ActivityAction<MainActivity> action) {
+            // A WebView animation can keep the main queue from becoming idle.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> scenario.onActivity(action));
+        }
+
+        void recreate() {
+            scenario.recreate();
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            CountDownLatch destroyed = new CountDownLatch(1);
+            AtomicReference<MainActivity> closing = new AtomicReference<>();
+            var lifecycle = ActivityLifecycleMonitorRegistry.getInstance();
+            ActivityLifecycleCallback callback = (activity, stage) -> {
+                if (activity == closing.get() && stage == Stage.DESTROYED) destroyed.countDown();
+            };
+            lifecycle.addLifecycleCallback(callback);
+            try {
+                // Wait for framework teardown so AndroidX Test does not launch EmptyActivity to stop the app.
+                onActivity(activity -> {
+                    closing.set(activity);
+                    activity.finish();
+                });
+                assertTrue("Widget Activity did not finish", destroyed.await(UI_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+            } finally {
+                lifecycle.removeLifecycleCallback(callback);
+            }
+            scenario.close();
+        }
     }
 }
