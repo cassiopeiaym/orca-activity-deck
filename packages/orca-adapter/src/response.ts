@@ -1,4 +1,4 @@
-import type { BotSession, Capabilities, HandoffLink, Item, Question, Status } from '../../core/src/index.ts';
+import type { BotSession, Capabilities, HandoffLink, Item, ItemDispatch, Question, Status } from '../../core/src/index.ts';
 
 const identifier = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 export const cursorPattern = /^\d{1,20}:\d{1,20}$/;
@@ -92,14 +92,43 @@ function readHandoffLink(value: unknown): HandoffLink | undefined {
   const botId = optionalId(entry.botId ?? entry.targetBotId ?? entry.sourceBotId ?? entry.bot);
   if (!botId) return undefined;
   const itemUid = optionalId(entry.itemUid ?? entry.targetItemUid ?? entry.sourceItemUid ?? entry.item);
+  const sessionId = optionalId(entry.sessionId ?? entry.chatId);
   const sessionTitle = optionalText(entry.sessionTitle ?? entry.chatTitle ?? entry.roomTitle);
   const summary = optionalText(entry.summary ?? entry.note ?? entry.reason ?? entry.brief);
   return {
     botId,
     ...(itemUid ? { itemUid } : {}),
+    ...(sessionId ? { sessionId } : {}),
     ...(sessionTitle ? { sessionTitle } : {}),
     ...(summary ? { summary } : {})
   };
+}
+
+function readDispatches(value: unknown): ItemDispatch[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const dispatches = new Map<string, ItemDispatch>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const link = raw as Record<string, unknown>;
+    if (link.kind !== 'dispatch') continue;
+    const id = optionalText(link.latest) ?? optionalText(link.ref);
+    if (!id || id.length > 256 || dispatches.has(id)) continue;
+    const { state } = link;
+    const recordedState = state === 'working' || state === 'completed' || state === 'failed' ||
+      state === 'stopped' || state === 'missing' ? state : 'unknown';
+    const title = optionalText(link.title);
+    const host = optionalText(link.host);
+    const report = link.report as Record<string, unknown> | undefined;
+    const result = [optionalText(report?.subject), optionalText(report?.body)].filter(Boolean).join('\n') ||
+      optionalText(link.reason);
+    dispatches.set(id, {
+      id, state: recordedState,
+      ...(title ? { title } : {}),
+      ...(host ? { host } : {}),
+      ...(result ? { report: result.slice(0, 1200) } : {})
+    });
+  }
+  return dispatches.size ? [...dispatches.values()] : undefined;
 }
 
 export function readBotSessions(value: unknown): BotSession[] | undefined {
@@ -148,6 +177,7 @@ export function readItem(value: unknown, botId: string, canReply = false): Item 
   const rawMadeBy = readHandoffLink(item.madeBy);
   const madeByFromOther = rawMadeBy && rawMadeBy.botId !== itemBotId ? rawMadeBy : undefined;
   const handoffFrom = readHandoffLink(item.handoffFrom ?? item.delegatedFrom ?? item.parent) ?? madeByFromOther;
+  const dispatches = readDispatches(item.links);
   const rawTargets = item.handoffTo ?? item.delegatedTo ?? item.handoffs;
   const handoffTo = Array.isArray(rawTargets)
     ? rawTargets.map(readHandoffLink).filter((entry): entry is HandoffLink => !!entry)
@@ -166,6 +196,7 @@ export function readItem(value: unknown, botId: string, canReply = false): Item 
     ...(sessionId ? { sessionId } : {}),
     ...(sessionTitle ? { sessionTitle } : {}),
     ...(handoffFrom ? { handoffFrom } : {}),
+    ...(dispatches ? { dispatches } : {}),
     ...(handoffTo && handoffTo.length ? { handoffTo } : {}),
     allowedTransitions: [],
     capabilities: { ...capabilities, submitChoice: canReply && status === 'needs_you' && question?.kind === 'single' },

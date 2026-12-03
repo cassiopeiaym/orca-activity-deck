@@ -1,6 +1,6 @@
 import { Controller, type ViewState } from './controller.ts';
 import { createDeckRenderer } from './deck-view.ts';
-import { buildFlowGraph, type FlowEdge, type FlowStep } from './flow-graph.ts';
+import { createFlowView } from './flow-view.ts';
 import { itemKey, waitingNoteLimit } from '../../../packages/core/src/index.ts';
 import type { Bot, HandoffLink, ItemPort, Item, Ref, Status } from '../../../packages/core/src/index.ts';
 import type { RemoteStatus } from './remote-session.ts';
@@ -84,24 +84,18 @@ const onboardingDemoBtn = el('onboarding-demo-btn') as HTMLButtonElement;
 const workspaceShell = el('workspace-shell');
 const deckViewEl = el('deck-view');
 const flowViewEl = el('flow-view');
-const flowCountEl = el('flow-count');
-const flowStageEl = el('flow-stage');
-const flowDiagramEl = el('flow-diagram');
-const flowSvgEl = document.querySelector<SVGSVGElement>('#flow-svg')!;
-const flowStepsEl = el('flow-steps');
-const flowEmptyEl = el('flow-empty');
-const flowUnlinkedSection = el('flow-unlinked');
-const flowUnlinkedEl = el('flow-unlinked-items');
 const viewDeckBtn = el('view-deck-btn') as HTMLButtonElement;
 const viewFlowBtn = el('view-flow-btn') as HTMLButtonElement;
-const handoffsOnlyBtn = el('flow-handoffs-only') as HTMLButtonElement;
 
 let lastFocusedPadKey: string | null = null;
+let flowDetailTrigger: HTMLElement | undefined;
+const renderFlow = createFlowView(flowViewEl, (item, trigger) => {
+  flowDetailTrigger = trigger;
+  openDetailModal(item.status);
+  readDetail(item);
+});
 let replySelection: { item: string; questionId: string; choiceId: string; label: string } | undefined;
 let activeView: 'deck' | 'flow' = readStoredView();
-let handoffsOnly = false;
-
-let activeFlowEdges: FlowEdge[] = [];
 
 function readStoredView(): 'deck' | 'flow' {
   try {
@@ -194,7 +188,6 @@ function applyLanguage(locale: Locale): void {
   document.querySelectorAll<HTMLButtonElement>('[data-set-lang]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(btn.dataset.setLang === locale));
   });
-  handoffsOnlyBtn.textContent = t(handoffsOnly ? 'action.allFlows' : 'action.handoffsOnly');
   showFullscreen(fullscreenActive);
   syncModeChrome();
   renderedDetail = undefined;
@@ -212,7 +205,6 @@ function setActiveView(view: 'deck' | 'flow'): void {
   const isFlow = view === 'flow';
   deckViewEl.hidden = isFlow;
   flowViewEl.hidden = !isFlow;
-  handoffsOnlyBtn.hidden = !isFlow;
   viewDeckBtn.setAttribute('aria-selected', String(!isFlow));
   viewFlowBtn.setAttribute('aria-selected', String(isFlow));
   if (isFlow) renderFlow(controller.state);
@@ -220,12 +212,6 @@ function setActiveView(view: 'deck' | 'flow'): void {
 
 viewDeckBtn.addEventListener('click', () => setActiveView('deck'));
 viewFlowBtn.addEventListener('click', () => setActiveView('flow'));
-handoffsOnlyBtn.addEventListener('click', () => {
-  handoffsOnly = !handoffsOnly;
-  handoffsOnlyBtn.setAttribute('aria-pressed', String(handoffsOnly));
-  handoffsOnlyBtn.textContent = handoffsOnly ? t('action.allFlows') : t('action.handoffsOnly');
-  renderFlow(controller.state);
-});
 
 function selectSettingsTab(tabName: 'connection' | 'display' | 'diagnostics'): void {
   document.querySelectorAll<HTMLButtonElement>('.settings-tab').forEach(btn => {
@@ -282,14 +268,18 @@ function closeDetailModal(restoreFocus: boolean): void {
   replySelection = undefined;
   delete detailPanel.dataset.status;
   controller.clearSelection();
-  if (restoreFocus && lastFocusedPadKey) {
+  if (restoreFocus && activeView === 'flow' && flowDetailTrigger) {
+    const target = flowDetailTrigger.isConnected ? flowDetailTrigger
+      : flowViewEl.querySelector<HTMLElement>('.flow-open-item') ??
+        flowViewEl.querySelector<HTMLElement>('#flow-item:not(:disabled)');
+    (target ?? viewFlowBtn).focus({ preventScroll: true });
+  } else if (restoreFocus && lastFocusedPadKey) {
     const key = CSS.escape(lastFocusedPadKey);
-    const pad = activeView === 'flow'
-      ? flowElements.get(lastFocusedPadKey)
-      : itemsEl.querySelector<HTMLButtonElement>(`[data-item-key="${key}"]`);
+    const pad = itemsEl.querySelector<HTMLButtonElement>(`[data-item-key="${key}"]`);
     (pad ?? statusFilter).focus({ preventScroll: true });
   }
   lastFocusedPadKey = null;
+  flowDetailTrigger = undefined;
 }
 
 function openDetailModal(status?: Status): void {
@@ -660,174 +650,8 @@ function updateKpiStrip({ scopedItems, refreshedAt, partial }: ViewState): void 
   });
 }
 
-const svgNamespace = 'http://www.w3.org/2000/svg';
-const flowElements = new Map<string, HTMLElement>();
-
-function highlightFlowStep(activeKey: string | null): void {
-  const related = new Set([activeKey]);
-  for (const edge of activeFlowEdges) {
-    if (edge.from === activeKey || edge.to === activeKey) {
-      related.add(edge.from);
-      related.add(edge.to);
-    }
-  }
-  for (const [key, element] of flowElements) {
-    element.classList.toggle('is-dimmed', !!activeKey && !related.has(key));
-  }
-  for (const [index, element] of [...flowSvgEl.querySelectorAll('.flow-edge')].entries()) {
-    const edge = activeFlowEdges[index];
-    element.classList.toggle('is-dimmed', !!activeKey && edge?.from !== activeKey && edge?.to !== activeKey);
-  }
-}
-
-function drawFlowConnectors(): void {
-  flowSvgEl.replaceChildren();
-  if (flowStageEl.hidden || flowViewEl.hidden || !activeFlowEdges.length) return;
-  const bounds = flowDiagramEl.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return;
-  flowSvgEl.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
-
-  const defs = document.createElementNS(svgNamespace, 'defs');
-  const marker = document.createElementNS(svgNamespace, 'marker');
-  marker.setAttribute('id', 'flow-arrow');
-  marker.setAttribute('viewBox', '0 0 8 8');
-  marker.setAttribute('markerWidth', '7');
-  marker.setAttribute('markerHeight', '7');
-  marker.setAttribute('refX', '8');
-  marker.setAttribute('refY', '4');
-  marker.setAttribute('orient', 'auto');
-  const arrow = document.createElementNS(svgNamespace, 'path');
-  arrow.setAttribute('d', 'M 0 0 L 8 4 L 0 8 Z');
-  marker.append(arrow);
-  defs.append(marker);
-  flowSvgEl.append(defs);
-
-  const levels = [...flowDiagramEl.querySelectorAll('.flow-level')].map(level => level.getBoundingClientRect());
-  for (const [index, edge] of activeFlowEdges.entries()) {
-    const from = flowElements.get(edge.from)!;
-    const to = flowElements.get(edge.to)!;
-    const fromRect = from.getBoundingClientRect();
-    const toRect = to.getBoundingClientRect();
-    const fromLevel = Number(from.dataset.level);
-    const toLevel = Number(to.dataset.level);
-    const x1 = fromRect.left - bounds.left + fromRect.width / 2;
-    const y1 = fromRect.bottom - bounds.top;
-    const x2 = toRect.left - bounds.left + toRect.width / 2;
-    const y2 = toRect.top - bounds.top;
-    const exitY = levels[fromLevel]!.bottom - bounds.top + 13;
-    const entryY = levels[toLevel]!.top - bounds.top - 13;
-    let route: string;
-    if (toLevel === fromLevel + 1 && x1 === x2) {
-      route = `M ${x1} ${y1} V ${y2}`;
-    } else if (toLevel === fromLevel + 1) {
-      const midY = (exitY + entryY) / 2 + (index % 3 - 1) * 5;
-      route = `M ${x1} ${y1} V ${midY} H ${x2} V ${y2}`;
-    } else {
-      // Bypass intermediate nodes and leave room for backward arrows.
-      const offset = 7 + (index % 3) * 4;
-      const sideX = toLevel > fromLevel ? bounds.width - offset : offset;
-      route = `M ${x1} ${y1} V ${exitY} H ${sideX} V ${entryY} H ${x2} V ${y2}`;
-    }
-    const path = document.createElementNS(svgNamespace, 'path');
-    path.setAttribute('class', 'flow-edge');
-    path.setAttribute('d', route);
-    path.setAttribute('marker-end', 'url(#flow-arrow)');
-    path.dataset.from = edge.from;
-    path.dataset.to = edge.to;
-    if (edge.summary) {
-      const title = document.createElementNS(svgNamespace, 'title');
-      title.textContent = edge.summary;
-      path.append(title);
-    }
-    flowSvgEl.append(path);
-  }
-
-  const focusedStep = (document.activeElement as HTMLElement | null)?.dataset.flowKey;
-  if (focusedStep) highlightFlowStep(focusedStep);
-}
-
-function renderFlowStep(step: FlowStep<Item>, state: ViewState): HTMLElement {
-  const botName = resolveBotName(step.botId, state.bots);
-  if (step.kind === 'endpoint') {
-    const label = step.direction === 'source' ? t('flow.fromBot', { bot: botName }) : t('flow.toBot', { bot: botName });
-    const endpoint = node('div', 'flow-endpoint');
-    endpoint.append(node('strong', '', label), node('span', '', t(step.outsideScope ? 'flow.outsideScope' : 'flow.unknownItem')));
-    return endpoint;
-  }
-
-  const { item, key } = step;
-  const button = document.createElement('button');
-  button.className = 'flow-node';
-  button.type = 'button';
-  button.dataset.flowKey = key;
-  button.dataset.status = item.status;
-  button.setAttribute('aria-haspopup', 'dialog');
-  const meta = node('span', 'flow-node-meta');
-  const owner = node('span', 'flow-node-bot', botName);
-  owner.title = botName;
-  meta.append(owner, node('span', 'pad-number', `#${item.displayNumber}`));
-  const status = node('span', 'flow-node-status', statusText(item.status));
-  button.append(meta, node('strong', 'flow-node-title', item.title), status);
-  const session = item.sessionTitle ?? state.bots.find(bot => bot.id === item.botId)?.sessions?.find(entry => entry.id === item.sessionId)?.title;
-  if (session) {
-    const sessionLabel = node('span', 'flow-node-session', session);
-    sessionLabel.title = session;
-    button.append(sessionLabel);
-  }
-  button.addEventListener('pointerenter', event => {
-    if (event.pointerType === 'mouse') highlightFlowStep(key);
-  });
-  button.addEventListener('pointerleave', () => {
-    highlightFlowStep(button === document.activeElement ? key : null);
-  });
-  button.addEventListener('focus', () => highlightFlowStep(key));
-  button.addEventListener('blur', () => highlightFlowStep(null));
-  button.addEventListener('click', () => {
-    lastFocusedPadKey = key;
-    openDetailModal(item.status);
-    readDetail(item);
-  });
-  return button;
-}
-
 function isLoadingInitialBoard(state: ViewState): boolean {
   return state.loading && !state.refreshedAt && !state.error;
-}
-
-function renderFlow(state: ViewState): void {
-  if (activeView !== 'flow') return;
-  const { levels, unlinked, edges } = buildFlowGraph(state.items);
-  const focusedStep = (document.activeElement as HTMLElement | null)?.dataset.flowKey;
-  activeFlowEdges = edges;
-  flowElements.clear();
-  flowSvgEl.replaceChildren();
-  flowStepsEl.replaceChildren();
-  flowUnlinkedEl.replaceChildren();
-  flowStageEl.hidden = !levels.length;
-  flowUnlinkedSection.hidden = handoffsOnly || !unlinked.length;
-  flowEmptyEl.hidden = isLoadingInitialBoard(state) || !!levels.length;
-  flowEmptyEl.textContent = state.items.length ? t('flow.noHandoffs') : t('flow.noItems');
-  flowCountEl.textContent = levels.length ? t('flow.handoffCount', { count: edges.length }) : '';
-
-  for (const [index, steps] of levels.entries()) {
-    const level = node('div', 'flow-level');
-    for (const step of steps) {
-      const element = renderFlowStep(step, state);
-      element.dataset.level = String(index);
-      flowElements.set(step.key, element);
-      level.append(element);
-    }
-    flowStepsEl.append(level);
-  }
-  if (!flowUnlinkedSection.hidden) {
-    for (const step of unlinked) {
-      const element = renderFlowStep(step, state);
-      flowElements.set(step.key, element);
-      flowUnlinkedEl.append(element);
-    }
-  }
-  if (focusedStep) flowElements.get(focusedStep)?.focus({ preventScroll: true });
-  if (levels.length) requestAnimationFrame(drawFlowConnectors);
 }
 
 function render(state: ViewState): void {
@@ -880,13 +704,6 @@ function renderDeck(state: ViewState): void {
   if (deckPointer !== undefined) return;
   const emptyMessage = isLoadingInitialBoard(state) ? undefined : t(state.error ? 'list.noPrev' : 'list.empty');
   renderDeckView(state, emptyMessage);
-}
-
-if (typeof ResizeObserver !== 'undefined') {
-  const observer = new ResizeObserver(() => {
-    if (activeView === 'flow' && !flowViewEl.hidden) drawFlowConnectors();
-  });
-  observer.observe(flowDiagramEl);
 }
 
 if (requiresConnection) {

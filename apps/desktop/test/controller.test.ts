@@ -112,6 +112,7 @@ test('status filters keep the Bot scope counts and a reply refreshes the snapsho
   controller.filter.botId = 'bot-b';
   await controller.refresh();
   assert.equal(controller.state.scopedItems.length, 3);
+  assert.equal(controller.state.boardItems.length, 6);
   controller.setStatusFilter('needs_you');
   assert.equal(controller.state.items.length, 1);
   await controller.select('bot-b', 'b-42');

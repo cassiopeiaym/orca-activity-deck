@@ -2,10 +2,10 @@ import { t } from './i18n.ts';
 import { itemKey, orderedItems, validateWaitingNote } from '../../../packages/core/src/index.ts';
 import type { ItemPort, Item, Bot, Status, MutationResult, Ref } from '../../../packages/core/src/index.ts';
 export type Filter = { botId?: string; status?: Status };
-export type ViewState = { bots: Bot[]; scopedItems: Item[]; items: Item[]; detail: Item | null; detailRef: Ref | null; loading: boolean; detailLoading: boolean; detailError: string; error: string; notice: string; refreshedAt: string | null; partial: boolean; pending: boolean };
+export type ViewState = { bots: Bot[]; boardItems: Item[]; scopedItems: Item[]; items: Item[]; detail: Item | null; detailRef: Ref | null; loading: boolean; detailLoading: boolean; detailError: string; error: string; notice: string; refreshedAt: string | null; partial: boolean; pending: boolean };
 function initialViewState(): ViewState {
   return {
-    bots: [], scopedItems: [], items: [], detail: null, detailRef: null, loading: false, detailLoading: false,
+    bots: [], boardItems: [], scopedItems: [], items: [], detail: null, detailRef: null, loading: false, detailLoading: false,
     detailError: '', error: '',
     notice: '', refreshedAt: null, partial: false, pending: false
   };
@@ -36,7 +36,9 @@ export class Controller {
 
   private applyFilter(): void {
     const { botId, status } = this.filter;
-    const scopedItems = orderedItems(botId ? this.itemsByBot.get(botId) ?? [] : [...this.itemsByBot.values()].flat());
+    const boardItems = orderedItems([...this.itemsByBot.values()].flat());
+    const scopedItems = botId ? boardItems.filter(item => item.botId === botId) : boardItems;
+    this.state.boardItems = boardItems;
     this.state.scopedItems = scopedItems;
     this.state.items = status ? scopedItems.filter(item => item.status === status) : scopedItems;
   }

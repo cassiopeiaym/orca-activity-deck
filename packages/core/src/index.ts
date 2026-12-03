@@ -4,7 +4,9 @@ export type Bot = { id: string; name: string; sessions?: BotSession[] };
 export type Choice = { id: string; label: string; description: string };
 export type Question = { id: string; kind: 'single' | 'read_only'; prompt: string; createdAt: string; choices: Choice[] };
 export type Capabilities = { readItems: boolean; submitChoice: boolean; changeItemStatus: boolean; openInOrca: boolean };
-export type HandoffLink = { botId: string; itemUid?: string; sessionTitle?: string; summary?: string };
+export type HandoffLink = { botId: string; itemUid?: string; sessionId?: string; sessionTitle?: string; summary?: string };
+export type DispatchState = 'working' | 'completed' | 'failed' | 'stopped' | 'unknown' | 'missing';
+export type ItemDispatch = { id: string; title?: string; state: DispatchState; host?: string; report?: string };
 export type Item = {
   botId: string;
   itemUid: string;
@@ -20,6 +22,7 @@ export type Item = {
   sessionTitle?: string;
   handoffFrom?: HandoffLink;
   handoffTo?: HandoffLink[];
+  dispatches?: ItemDispatch[];
   allowedTransitions: Status[];
   capabilities: Capabilities;
   demo: boolean;
@@ -83,7 +86,7 @@ const make = (
   status: Status,
   updatedAt: string,
   q: Question | null,
-  flow: Pick<Item, 'sessionId' | 'sessionTitle' | 'handoffFrom' | 'handoffTo'> = {}
+  flow: Pick<Item, 'sessionId' | 'sessionTitle' | 'handoffFrom' | 'handoffTo' | 'dispatches'> = {}
 ): Item => ({
   botId,
   itemUid,
@@ -130,7 +133,8 @@ export class DemoAdapter implements ItemPort {
     }),
     make('bot-a', 'a-closed', 9, '완료된 점검', 'closed', '2026-11-21T10:00:00Z', null, {
       sessionId: 'sess-sec-audit',
-      sessionTitle: '정기 보안 점검 세션'
+      sessionTitle: '정기 보안 점검 세션',
+      dispatches: [{ id: 'demo-verify', title: 'Verify alert thresholds', state: 'completed', report: 'The alerts fired within the expected window.' }]
     }),
     make('bot-b', 'b-42', 42, '장애 대응', 'needs_you', '2026-11-27T10:00:00Z', question('q-b', '2026-11-24T10:00:00Z'), {
       sessionId: 'sess-ops-live',
@@ -140,7 +144,12 @@ export class DemoAdapter implements ItemPort {
     make('bot-b', 'b-4', 4, '모니터링', 'in_progress', '2026-11-28T10:00:00Z', null, {
       sessionId: 'sess-ops-live',
       sessionTitle: '실시간 배포 & 장애 대응',
-      handoffFrom: { botId: 'bot-a', itemUid: 'a-21', sessionTitle: 'v0.1.3 릴리스 기획 세션', summary: '운영 지표 모니터링 위임' }
+      handoffFrom: { botId: 'bot-a', itemUid: 'a-21', sessionTitle: 'v0.1.3 릴리스 기획 세션', summary: '운영 지표 모니터링 위임' },
+      handoffTo: [{ botId: 'bot-a', itemUid: 'a-closed', summary: 'Review the alert thresholds before opening the rollout.' }],
+      dispatches: [
+        { id: 'demo-sample', title: 'Watch the canary', state: 'working', host: 'Canary runner' },
+        { id: 'demo-baseline', title: 'Compare error rates', state: 'completed', report: 'The canary and baseline are within the agreed error budget.' }
+      ]
     }),
     make('bot-b', 'b-5', 5, '배포 확인', 'in_progress', '2026-11-26T10:00:00Z', null, {
       sessionId: 'sess-ops-live',

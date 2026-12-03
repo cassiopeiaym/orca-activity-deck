@@ -185,27 +185,31 @@ public final class WidgetSmokeTest {
                     document.getElementById('deck-view').hidden &&
                     !document.getElementById('flow-view').hidden &&
                     document.getElementById('view-flow-btn').getAttribute('aria-selected') === 'true' &&
-                    document.querySelectorAll('.flow-node').length === 6 &&
-                    document.querySelectorAll('.flow-edge[marker-end="url(#flow-arrow)"]').length === 3
+                    JSON.parse(document.getElementById('flow-item').value)[1] === 'b-4' &&
+                    document.querySelectorAll('.flow-arrow').length === 5
                     """);
             assertEquals("true", evaluate(app, """
                     const steps = document.getElementById('flow-steps');
-                    const levels = [...steps.children];
-                    const [source, target] = ['b-42', 'a-42'].map(uid =>
-                        [...steps.querySelectorAll('.flow-node')].find(node => JSON.parse(node.dataset.flowKey)[1] === uid));
-                    return levels.length === 3 &&
-                        getComputedStyle(document.getElementById('flow-svg')).display !== 'none' &&
-                        source.getBoundingClientRect().bottom < target.getBoundingClientRect().top &&
-                        !document.querySelector('.flow-lane') &&
-                        document.querySelectorAll('#flow-unlinked .flow-node').length === 1;
+                    const [item, start, delegates] = [...steps.children];
+                    const nodes = [...delegates.querySelectorAll('.flow-node')];
+                    return item.querySelector('.flow-node-title').textContent.includes('모니터링') &&
+                        start.querySelector('.flow-node').getAttribute('aria-pressed') === 'true' &&
+                        nodes.length === 4 &&
+                        nodes[0].getBoundingClientRect().bottom <
+                            delegates.querySelector('.flow-nested .flow-node').getBoundingClientRect().top &&
+                        getComputedStyle(steps).getPropertyValue('--flow-narrow').trim() === '1';
                     """));
-            evaluate(app, "document.getElementById('flow-handoffs-only').click();");
-            waitFor(app, "document.getElementById('flow-unlinked').hidden && document.querySelectorAll('.flow-node').length === 5");
-            evaluate(app, "document.getElementById('flow-handoffs-only').click();");
-            evaluate(app, "document.querySelector('.flow-node').click();");
+            evaluate(app, "document.querySelector('.flow-nested .flow-node').click();");
+            waitFor(app, "document.querySelector('.flow-summary').textContent.includes('expected window')");
+            evaluate(app, """
+                    const picker = document.getElementById('flow-item');
+                    picker.value = JSON.stringify(['bot-a', 'a-42']);
+                    picker.dispatchEvent(new Event('change'));
+                    document.querySelector('.flow-open-item').click();
+                    """);
             waitFor(app, "document.querySelector('#detail-panel[open] #detail h3') !== null");
             evaluate(app, "document.getElementById('detail-close').click();");
-            waitFor(app, "document.activeElement.matches('.flow-node')");
+            waitFor(app, "document.activeElement.matches('.flow-open-item')");
             evaluate(app, "document.getElementById('view-deck-btn').click();");
             waitFor(app, "!document.getElementById('deck-view').hidden && document.getElementById('flow-view').hidden");
         }
@@ -326,6 +330,12 @@ public final class WidgetSmokeTest {
                     document.getElementById('demo-badge').dataset.state === 'connected' &&
                     document.querySelectorAll('.item-row').length === 6
                     """);
+            evaluate(app, "document.getElementById('view-flow-btn').click();");
+            waitFor(app, """
+                    JSON.parse(document.getElementById('flow-item').value)[1] === 'b-4' &&
+                    document.querySelector('.flow-nested .flow-node-title').textContent === 'Verify alert thresholds'
+                    """);
+            evaluate(app, "document.getElementById('view-deck-btn').click();");
             if ("true".equals(InstrumentationRegistry.getArguments().getString("usbLinkCycle"))) {
                 evaluate(app, "document.querySelector('.item-row').click();");
                 waitFor(app, "!!document.querySelector('#detail input[name=choice]')");

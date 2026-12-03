@@ -191,7 +191,6 @@
             </div>
           </div>
           <div class="filter-controls">
-            <button id="flow-handoffs-only" type="button" class="btn-ghost btn-compact" aria-pressed="false" hidden data-i18n="action.handoffsOnly">핸드오프만</button>
             <label class="inline-field" for="bot-filter">
               <span data-i18n="filter.bot">Bot</span>
               <select id="bot-filter">
@@ -223,19 +222,19 @@
         </div>
 
         <section id="flow-view" class="flow-view" aria-labelledby="flow-title" hidden>
-          <h2 id="flow-title" class="sr-only" data-i18n="view.flowTitle">작업 순서도</h2>
-          <p id="flow-count" class="flow-count"></p>
+          <header class="flow-heading">
+            <h2 id="flow-title" data-i18n="view.flowTitle">Orchestration flow</h2>
+            <label class="flow-picker" for="flow-item">
+              <span data-i18n="flow.item">Item</span>
+              <select id="flow-item" disabled></select>
+            </label>
+          </header>
           <p id="flow-empty" class="hint flow-empty" hidden></p>
-          <div id="flow-stage" class="flow-stage" role="region" aria-labelledby="flow-title" tabindex="0" hidden>
-            <div id="flow-diagram" class="flow-diagram">
-              <svg id="flow-svg" class="flow-svg" aria-hidden="true"></svg>
-              <div id="flow-steps" class="flow-steps"></div>
-            </div>
+          <div id="flow-stage" class="flow-stage" role="region" aria-labelledby="flow-title" hidden>
+            <svg id="flow-svg" class="flow-svg" aria-hidden="true"></svg>
+            <div id="flow-steps" class="flow-steps"></div>
           </div>
-          <section id="flow-unlinked" class="flow-unlinked" aria-labelledby="flow-unlinked-title" hidden>
-            <h3 id="flow-unlinked-title" data-i18n="flow.unlinked">인계 연결이 확인되지 않은 작업</h3>
-            <div id="flow-unlinked-items" class="flow-unlinked-items"></div>
-          </section>
+          <section id="flow-inspector" class="flow-inspector" aria-labelledby="flow-inspector-title" aria-live="polite" hidden></section>
         </section>
       </div>
 

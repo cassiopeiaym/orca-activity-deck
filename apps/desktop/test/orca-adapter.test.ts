@@ -57,3 +57,29 @@ test('Orca read adapter rejects mismatched ownership and unsupported argument fo
   await assert.rejects(() => adapter.getItem({ botId, itemUid: '--help' }), /식별자/);
   assert.throws(() => validateList({ botId, cursor: '1:2 --json' }), /cursor/);
 });
+
+test('reads Orca Dispatch lineage, reports and conversation provenance from Item list and detail', async () => {
+  const request = {
+    ...sample,
+    chat: { id: 'chat-checks', title: 'Run checks' },
+    madeBy: { botId: 'planner', name: 'Planner', chatId: 'source-chat' },
+    links: [
+      { kind: 'dispatch', ref: 'd-start', latest: 'd-follow-up', title: 'Inspect logs', state: 'completed', host: 'runner', report: { subject: 'Passed', body: 'No failures in the test logs.' } },
+      { kind: 'dispatch', ref: 'd-follow-up', latest: null, state: 'completed' },
+      { kind: 'dispatch', ref: 'd-failed', latest: null, state: 'failed', reason: 'Runner unavailable' },
+      { kind: 'dispatch', ref: 'd-future', state: 'future-state' },
+      { kind: 'pr', ref: 'owner/app#1' },
+      null
+    ]
+  };
+  const adapter = new OrcaReadAdapter(async () => ({ ok: true, result: { items: [request], item: request } }));
+  const { items: [listed] } = await adapter.listItems({ botId });
+  const detail = await adapter.getItem({ botId, itemUid });
+  assert.deepEqual(listed?.handoffFrom, { botId: 'planner', sessionId: 'source-chat' });
+  assert.deepEqual(listed?.dispatches, [
+    { id: 'd-follow-up', title: 'Inspect logs', state: 'completed', host: 'runner', report: 'Passed\nNo failures in the test logs.' },
+    { id: 'd-failed', state: 'failed', report: 'Runner unavailable' },
+    { id: 'd-future', state: 'unknown' }
+  ]);
+  assert.deepEqual(detail.dispatches, listed?.dispatches);
+});

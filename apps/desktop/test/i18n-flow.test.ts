@@ -25,7 +25,7 @@ test('i18n switches between Korean and English and interpolates variables', () =
     assert.equal(statusText('needs_you'), 'Needs you');
     assert.equal(t('list.count', { count: 6 }), 'Showing 6 items');
     assert.equal(t('action.settings'), 'Settings');
-    assert.equal(t('flow.toBot', { bot: 'Ops Bot' }), 'To Ops Bot');
+    assert.equal(t('flow.incoming', { source: 'Ops Bot' }), 'Source conversation · Ops Bot');
   } finally {
     setLocale(original);
   }

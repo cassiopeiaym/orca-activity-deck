@@ -1,72 +1,64 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { itemKey } from '../../../packages/core/src/index.ts';
-import { buildFlowGraph, type FlowItem } from '../src/flow-graph.ts';
+import { itemKey, type Item } from '../../../packages/core/src/index.ts';
+import { buildFlowGraph, orderFlowItems, selectFlowItem, type FlowItem } from '../src/flow-graph.ts';
 
-const ref = (botId: string, itemUid: string) => ({ botId, itemUid });
-const start = ref('ops', '1');
-const check = ref('plan', '1');
-const monitor = ref('security', '2');
-const done = ref('ops', '3');
-const separate = ref('ops', '4');
+function item(botId: string, itemUid: string, fields: Partial<FlowItem> = {}): FlowItem {
+  return { botId, itemUid, status: 'planned', updatedAt: '2026-11-10T10:00:00Z', ...fields };
+}
 
-test('orders Items by handoff across Bots and keeps forks and joins in the graph', () => {
-  const items: FlowItem[] = [
-    { ...done, handoffFrom: { ...check, summary: 'Approved' } },
-    { ...separate },
-    { ...monitor, handoffTo: [done] },
-    { ...check, handoffFrom: start, handoffTo: [done] },
-    { ...start, handoffTo: [check, monitor] }
-  ];
-  const graph = buildFlowGraph(items);
-  assert.deepEqual(graph.levels.map(level => level.map(step => step.key)), [
-    [itemKey(start)], [itemKey(monitor), itemKey(check)], [itemKey(done)]
-  ]);
-  assert.deepEqual(graph.unlinked.map(step => step.key), [itemKey(separate)]);
-  assert.equal(graph.edges.length, 4);
-  assert.equal(graph.edges.find(edge => edge.from === itemKey(check) && edge.to === itemKey(done))?.summary, 'Approved');
+const active = item('planner', 'active', { status: 'in_progress', updatedAt: '2026-11-11T10:00:00Z' });
+const older = item('ops', 'older', { status: 'in_progress' });
+const latest = item('ops', 'latest', { status: 'closed', updatedAt: '2026-11-12T10:00:00Z' });
+
+test('defaults to the newest working Item and falls back to the latest of any status', () => {
+  const items = [older, latest, active];
+  assert.deepEqual(orderFlowItems(items), [active, older, latest]);
+  assert.equal(selectFlowItem(items), active);
+  assert.equal(selectFlowItem([latest, { ...active, status: 'needs_you' }]), latest);
+  assert.equal(selectFlowItem(items, itemKey(latest)), latest);
+  assert.equal(selectFlowItem(items, itemKey(item('gone', 'gone'))), active);
+  assert.equal(selectFlowItem([]), undefined);
 });
 
-test('keeps a known Bot endpoint when Orca does not identify the other Item', () => {
-  const graph = buildFlowGraph([
-    { ...check, handoffFrom: { botId: 'triage' }, handoffTo: [done] },
-    { ...separate, handoffTo: [separate] },
-  ]);
-  assert.deepEqual(graph.levels.map(level => level.map(step => [step.kind, step.botId])), [
-    [['endpoint', 'triage']],
-    [['item', 'plan']],
-    [['endpoint', 'ops']],
-  ]);
-  assert.equal(graph.levels[0]?.[0]?.kind === 'endpoint' && graph.levels[0][0].outsideScope, false);
-  assert.equal(graph.levels[2]?.[0]?.kind === 'endpoint' && graph.levels[2][0].outsideScope, true);
-  assert.deepEqual(graph.edges.map(edge => [edge.from, edge.to]), [
-    [graph.levels[0]?.[0]?.key, itemKey(check)],
-    [itemKey(check), graph.levels[2]?.[0]?.key],
-  ]);
-  assert.deepEqual(graph.unlinked.map(step => step.key), [itemKey(separate)]);
+test('uses exact Item handoffs, nests re-delegation and retains terminal return edges', () => {
+  const start = item('planner', 'start', { sessionId: 'source-chat' });
+  const check = item('ops', 'check', { handoffFrom: { ...start, summary: 'Check canary' } });
+  const release = item('release', 'go', { handoffFrom: check, handoffTo: [start] });
+  const unrelated = item('ops', 'unrelated');
+  const graph = buildFlowGraph(start, [unrelated, release, check, start]);
+
+  assert.deepEqual(graph.children.map(node => node.item), [check]);
+  assert.equal(graph.children[0]?.summary, 'Check canary');
+  assert.equal(graph.children[0]?.children[0]?.item, release);
+  assert.equal(graph.children[0]?.children[0]?.children[0]?.item, start);
+  assert.equal(graph.children[0]?.children[0]?.children[0]?.reference, true);
+  assert.equal(graph.children[0]?.children[0]?.children[0]?.children.length, 0);
 });
 
-test('preserves directed return arrows in a cycle and lays out the downstream Item', () => {
-  const graph = buildFlowGraph([
-    { ...start, handoffTo: [check] },
-    { ...check, handoffTo: [start, done] },
-    { ...done }
+test('joins source chat provenance by Bot and chat with no Item-level inference', () => {
+  const start = item('planner', 'start', { sessionId: 'chat-1', sessionTitle: 'Release' });
+  const check = item('ops', 'check', { handoffFrom: { botId: 'planner', sessionId: 'chat-1' } });
+  const sameTitle = item('wrong-bot', 'unrelated', { handoffFrom: { botId: 'planner', sessionId: 'chat-2', sessionTitle: 'Release' } });
+  const sameChatId = item('wrong-bot', 'unrelated-2', { handoffFrom: { botId: 'other', sessionId: 'chat-1' } });
+  const blocked = item('ops', 'out-of-scope');
+  const withHandoff = { ...start, handoffTo: [blocked] };
+
+  const graph = buildFlowGraph(withHandoff, [withHandoff, check, sameTitle, sameChatId]);
+  assert.deepEqual(graph.children.map(node => [node.relation, node.item?.itemUid, node.botId]), [
+    ['handoff', undefined, 'ops'],
+    ['chat', 'check', 'ops']
   ]);
-  assert.deepEqual(graph.levels.map(level => level.map(step => step.key)), [
-    [itemKey(start)], [itemKey(check)], [itemKey(done)]
-  ]);
-  assert.ok(graph.edges.some(edge => edge.from === itemKey(check) && edge.to === itemKey(start)));
 });
 
-test('aligns unrelated chains to avoid crossing their arrows', () => {
-  const next = ref('ops', 'next');
-  const graph = buildFlowGraph([
-    { ...start, handoffTo: [done] },
-    { ...check, handoffTo: [next] },
-    { ...next },
-    { ...done }
-  ]);
-  assert.deepEqual(graph.levels.map(level => level.map(step => step.key)), [
-    [itemKey(start), itemKey(check)], [itemKey(done), itemKey(next)]
+test('keeps worker completion independent of the owning Item status', () => {
+  const start = { ...active, dispatches: [
+    { id: 'd-one', state: 'completed', title: 'Run checks', host: 'linux', report: 'All checks passed' },
+    { id: 'd-two', state: 'missing' }
+  ] } satisfies Pick<Item, 'dispatches'> & FlowItem;
+  const graph = buildFlowGraph(start, [start]);
+  assert.deepEqual(graph.children.map(node => [node.relation, node.status, node.summary]), [
+    ['dispatch', 'completed', 'All checks passed'],
+    ['dispatch', 'missing', undefined]
   ]);
 });
