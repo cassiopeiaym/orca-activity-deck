@@ -1,5 +1,16 @@
 export type Status = 'planned' | 'in_progress' | 'waiting' | 'needs_you' | 'closed';
-export type BotSession = { id: string; title: string; state?: 'active' | 'idle' | 'waiting' | 'closed'; updatedAt?: string };
+export type SessionHandoff = { sourceSessionId: string; sourceBotId?: string } & (
+  { itemUid: string; itemNumber?: never; openedAt?: never } |
+  { itemUid?: never; itemNumber: number; openedAt?: never } |
+  { itemUid?: never; itemNumber?: never; openedAt: number }
+);
+export type BotSession = {
+  id: string;
+  title: string;
+  state?: 'active' | 'idle' | 'waiting' | 'closed';
+  updatedAt?: string;
+  handoffs?: SessionHandoff[];
+};
 export type Bot = { id: string; name: string; sessions?: BotSession[] };
 export type Choice = { id: string; label: string; description: string };
 export type Question = { id: string; kind: 'single' | 'read_only'; prompt: string; createdAt: string; choices: Choice[] };

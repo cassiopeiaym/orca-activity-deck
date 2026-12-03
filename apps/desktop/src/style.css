@@ -371,7 +371,7 @@ button:disabled {
   background: rgba(167, 112, 255, 0.28);
 }
 
-label:not(.choice):not(.inline-field, .flow-picker) {
+label:not(.choice):not(.inline-field, .flow-picker, .flow-possible) {
   display: block;
   font-size: 12px;
   font-weight: 650;
@@ -952,6 +952,15 @@ main {
   color: var(--flow-muted);
   font-size: 12px;
 }
+.flow-possible {
+  display: inline-flex;
+  justify-self: end;
+  align-items: center;
+  gap: 7px;
+  color: var(--flow-muted);
+  font-size: 12px;
+}
+.flow-node[data-inferred="true"] { border-style: dashed; }
 .flow-picker select {
   width: min(36vw, 390px);
   min-width: 0;

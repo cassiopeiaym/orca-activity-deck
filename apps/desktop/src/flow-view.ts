@@ -13,12 +13,13 @@ type Card = {
   summary?: string;
   context?: string;
   incoming?: string;
+  inferred?: boolean;
   notes?: string[];
 };
 const svgNamespace = 'http://www.w3.org/2000/svg';
 function statusLabel(status: CardStatus): string {
   switch (status) {
-    case 'completed': case 'failed': case 'stopped': case 'unknown': case 'missing':
+    case 'completed': case 'failed': case 'stopped': case 'unknown': case 'missing': case 'idle':
       return t(`flow.state.${status}`);
     case 'working':
       return statusText('in_progress');
@@ -51,6 +52,8 @@ export function createFlowView(
   openItem: (item: Item, trigger: HTMLElement) => void
 ): (state: ViewState) => void {
   const picker = view.querySelector<HTMLSelectElement>('#flow-item')!;
+  const possible = view.querySelector<HTMLElement>('#flow-possible')!;
+  const showPossible = view.querySelector<HTMLInputElement>('#flow-show-possible')!;
   const stage = view.querySelector<HTMLElement>('#flow-stage')!;
   const svg = view.querySelector<SVGSVGElement>('#flow-svg')!;
   const steps = view.querySelector<HTMLElement>('#flow-steps')!;
@@ -99,6 +102,7 @@ export function createFlowView(
     button.type = 'button';
     button.dataset.flowKey = card.key;
     button.dataset.status = card.status;
+    if (card.inferred) button.dataset.inferred = 'true';
     button.setAttribute('aria-pressed', 'false');
     button.setAttribute('aria-controls', 'flow-inspector');
     const header = node('span', 'flow-node-header');
@@ -120,14 +124,19 @@ export function createFlowView(
       const context = branch.item ? itemTitle(branch.item) : undefined;
       const notes = [];
       if (depth) notes.push(t('flow.redelegated'));
-      if (branch.relation === 'chat') notes.push(t('flow.chatLink'));
+      if (branch.relation === 'conversation') {
+        notes.push(t(branch.inferred ? 'flow.possibleHandoff' : 'flow.chatHandoff'));
+      }
       if (branch.reference) notes.push(t('flow.reference'));
       if (context) notes.push(context);
       const button = renderCard({
         key: branch.key, title,
         owner: branch.botId ? botName(bots, branch.botId) : branch.host ?? t('flow.worker'),
         status: branch.status ?? 'unknown',
-        item: branch.item, context, notes,
+        item: branch.item, context, notes, inferred: branch.inferred,
+        incoming: branch.sourceItem ? t(branch.inferred ? 'flow.possibleFromItem' : 'flow.fromItem', {
+          bot: botName(bots, branch.sourceItem.botId), item: itemTitle(branch.sourceItem)
+        }) : undefined,
         summary: branch.summary ?? branch.item?.waitingNote
       });
       targets.push(button);
@@ -162,6 +171,7 @@ export function createFlowView(
     empty.hidden = !!chosen || (state.loading && !state.refreshedAt && !state.error);
     empty.textContent = t('flow.noItems');
     stage.hidden = inspector.hidden = !chosen;
+    possible.hidden = true;
     if (!chosen) {
       if (graphSignature) {
         steps.replaceChildren();
@@ -176,7 +186,11 @@ export function createFlowView(
       return;
     }
 
-    const graph = buildFlowGraph(chosen, state.boardItems);
+    const graph = buildFlowGraph(chosen, state.boardItems, state.bots, {
+      showPossible: showPossible.checked,
+      allowPossible: !!state.refreshedAt && !state.partial && !state.error
+    });
+    possible.hidden = !graph.hasPossible;
     const signature = JSON.stringify([getLocale(), chosen, graph, state.bots]);
     if (graphSignature === signature) return;
     graphSignature = signature;
@@ -290,6 +304,7 @@ export function createFlowView(
     svg.replaceChildren(fragment);
   }
 
+  showPossible.addEventListener('change', () => render(currentState));
   picker.addEventListener('change', () => {
     selectedItem = picker.value;
     selectedCard = 'start';

@@ -43,7 +43,9 @@ Open **Explore Demo First** on the initial connection screen to practice. Demo I
 2. Follow the arrows from **Item** to **Starting conversation** and then to **Delegated conversations and work**. A re-delegation appears below its parent. On a narrow screen, read the diagram from top to bottom.
 3. Select a conversation or worker to see the available summary or recorded result. Select **Open Item details** to inspect an associated Item, including a question if one is available.
 
-The Item picker follows the board filters. A visible Item's graph can still show related work from another loaded Bot. Flow draws connections from Item references, creator chats and Dispatch records supplied by Orca. If a conversation has no relationship recorded on an Item, Flow may have no arrow for it.
+The Item picker follows the board filters. A visible Item's graph can still show a related conversation in another Bot, including a chat that never created an Item of its own. Flow uses Orca's direct Item and Dispatch links first. For Bot handoff messages, it can also use an explicit origin in the message, such as `Source Item: #42` or `Source Item UID: <uid>`. The Item number is resolved within the sending Bot.
+
+When the original handoff can be read but does not identify an Item, **Show possible handoffs** can show a tentative link. This option uses the verified sending conversation, the first handoff in the receiving chat, and a recent update to the sender's only in-progress Item, which must belong to that conversation. Multiple in-progress Items and incomplete board reads leave the match unresolved. Possible handoffs are labelled in the diagram and hidden by default.
 
 ### Answer a Needs You Item
 

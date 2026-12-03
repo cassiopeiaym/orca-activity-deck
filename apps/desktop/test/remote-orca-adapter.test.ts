@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readJournalHandoffs, readLocalHandoffs } from '../../../packages/orca-adapter/src/chat-handoffs.ts';
 import { connectWithPairingCode, RemoteOrcaAdapter } from '../../../packages/orca-adapter/src/index.ts';
 import { applyEndpointOverride, diagnoseBareAddress } from '../../../packages/orca-adapter/src/paired.ts';
 
@@ -136,4 +137,80 @@ test('remote completion maps to done and missing event or disconnect stays unkno
   assert.deepEqual(attempts, [
     { items: [itemUid], status: 'done' }, { items: [itemUid], status: 'done' }
   ]);
+});
+
+test('loads real Bot chats and verifies cross-Bot routing from a journal handoff after a later turn', async () => {
+  const seen: unknown[] = [];
+  const address = 'orca_session_id:planner-chat';
+  const header = `──── From: ${address.toUpperCase()} (${address}) (handoff) ────\nSubject: `;
+  const subject = 'Audit the next rollout batch';
+  const note = 'Source Item: #42\nPrivate context.';
+  const prompt = `${header}${subject}\n${note}`;
+  const sender = { bot: true, party: { address, orcaSessionId: 'planner-chat' } };
+  const adapter = new RemoteOrcaAdapter(async (method, params) => {
+    seen.push([method, params]);
+    const args = params as Record<string, unknown>;
+    switch (String(method)) {
+      case 'bots.roster':
+        return { bots: [{ id: 'planner', name: 'Planner', chats: { count: 1, home: true } },
+          { id: 'ops', name: 'Operations', chats: { count: 1, home: false } }] };
+      case 'bots.chatTree':
+        return { chats: args.botId === 'planner'
+          ? [{ chatId: 'planner-chat', title: 'Release', origin: 'home', live: 'idle', closed: false }]
+          : [{ chatId: 'ops-chat', title: 'Planner: Audit the next rollout batch', origin: 'side',
+              live: 'replying', lastActiveAt: 1_800_000_000_000, closed: false }] };
+      case 'agentSession.history':
+        return { ok: true, page: {
+          sessionId: 'ops-chat',
+          items: args.direction === 'tail' ? [{ body: { kind: 'message', role: 'assistant', blocks: [] } }] :
+            [{ body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: prompt }],
+              from: { kind: 'agent', senders: [sender], orchestration: { message: 'mail-notice',
+                messages: [{ from: address, content: {
+                  subject: [header.length, header.length + subject.length],
+                  body: [header.length + subject.length + 1, prompt.length]
+                } }] } }
+            } }],
+          hasOlder: args.direction === 'tail',
+          window: { nextCursor: { epoch: 'e1', sequence: 2 } }
+        } };
+      default:
+        throw Error('Unexpected Orca RPC');
+    }
+  }, ['bots.items.v1']);
+
+  const bots = await adapter.listBots();
+  assert.deepEqual(bots[1]?.sessions?.[0]?.handoffs, [{ sourceSessionId: 'planner-chat', itemNumber: 42, sourceBotId: 'planner' }]);
+  assert.equal(bots[1]?.sessions?.[0]?.state, 'active');
+  assert.doesNotMatch(JSON.stringify(bots), /Private context/);
+  await adapter.listBots();
+  assert.equal(seen.filter(call => (call as unknown[])[0] === 'agentSession.history').length, 2);
+});
+
+test('only a host-authored opening handoff provides timing evidence', () => {
+  const address = 'orca_session_id:source-chat';
+  const header = `──── From: ${address.toUpperCase()} (${address}) (handoff) ────\nSubject: `;
+  const subject = 'Verify the rollout';
+  const observedAt = 1_800_000_000_000;
+  const text = header + subject;
+  const entry = { observedAt, body: {
+    kind: 'message', role: 'user', blocks: [{ type: 'text', text }],
+    from: { kind: 'agent', senders: [{ bot: true, party: { address, orcaSessionId: 'source-chat' } }],
+      orchestration: { message: 'mail-notice', messages: [{ from: address,
+        content: { subject: [header.length, text.length] } }] } }
+  } };
+  assert.deepEqual(readJournalHandoffs([entry], true), [{ sourceSessionId: 'source-chat', openedAt: observedAt }]);
+  assert.deepEqual(readJournalHandoffs([entry], false), []);
+  assert.deepEqual(readJournalHandoffs([{ body: { kind: 'message', role: 'user' } }, entry], true), []);
+  assert.deepEqual(readJournalHandoffs([{ observedAt, body: { ...entry.body, from: undefined } }], true), []);
+});
+
+test('an explicit origin UID outranks an Item number and ambiguous numbers are ignored', () => {
+  const row = {
+    type: 'handoff', from_handle: 'orca_session_id:source-chat', to_handle: 'orca_session_id:target-chat',
+    subject: 'Source Item: #42'
+  };
+  const uid = 'ad6ca3d2-4f76-4daf-97da-702bd0db4222';
+  const parsed = readLocalHandoffs([{ ...row, body: `Source Item UID: ${uid}` }]);
+  assert.deepEqual(parsed.get('target-chat'), [{ sourceSessionId: 'source-chat', itemUid: uid }]);
+  assert.equal(readLocalHandoffs([{ ...row, body: 'Source Item: #43' }]).size, 0);
 });

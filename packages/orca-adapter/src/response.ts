@@ -81,7 +81,7 @@ function optionalText(value: unknown): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-function optionalId(value: unknown): string | undefined {
+export function optionalId(value: unknown): string | undefined {
   const valueText = optionalText(value);
   return valueText && identifier.test(valueText) ? valueText : undefined;
 }
@@ -140,16 +140,15 @@ export function readBotSessions(value: unknown): BotSession[] | undefined {
     const sessionId = optionalId(entry.id ?? entry.chatId ?? entry.sessionId);
     const title = optionalText(entry.title ?? entry.name ?? entry.topic);
     if (!sessionId || !title) continue;
-    const rawState = optionalText(entry.state ?? entry.status);
+    const rawState = optionalText(entry.live ?? entry.state ?? entry.status);
     const state: BotSession['state'] =
-      entry.closed === true ? 'closed'
-        : rawState === 'active' || rawState === 'working' || rawState === 'running' ? 'active'
-          : rawState === 'waiting' || rawState === 'needs_you' ? 'waiting'
+      entry.closed === true && (entry.reason == null || entry.reason === 'ended') ? 'closed'
+        : rawState === 'active' || rawState === 'working' || rawState === 'running' || rawState === 'replying' ? 'active'
+          : rawState === 'waiting' || rawState === 'needs_you' || rawState === 'needs-you' ? 'waiting'
             : rawState === 'closed' || rawState === 'archived' || rawState === 'done' ? 'closed'
-              : rawState === 'idle' ? 'idle'
-                : entry.closed === false ? 'active' : undefined;
-    const ts = entry.lastActivityAt ?? entry.updatedAt;
-    const updatedAt = typeof ts === 'number' && Number.isSafeInteger(ts) && ts >= 0
+              : rawState === 'idle' ? 'idle' : undefined;
+    const ts = entry.lastActiveAt ?? entry.lastActivityAt ?? entry.updatedAt;
+    const updatedAt = typeof ts === 'number' && Number.isSafeInteger(ts) && ts >= 0 && ts <= 8.64e15
       ? new Date(ts).toISOString()
       : optionalText(ts);
     sessions.push({ id: sessionId, title, ...(state ? { state } : {}), ...(updatedAt ? { updatedAt } : {}) });

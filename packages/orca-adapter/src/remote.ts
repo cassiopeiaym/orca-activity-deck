@@ -1,8 +1,9 @@
-import type { Bot, ChoiceRequest, Item, ItemPort, ListQuery, MutationResult, Page, Ref, Status, StatusRequest } from '../../core/src/index.ts';
+import type { Bot, BotSession, ChoiceRequest, SessionHandoff, Item, ItemPort, ListQuery, MutationResult, Page, Ref, Status, StatusRequest } from '../../core/src/index.ts';
 import { validateWaitingNote } from '../../core/src/index.ts';
+import { mergeHandoffs, projectHandoffChats, readChatCatalog, readChats, readJournalHandoffs } from './chat-handoffs.ts';
 import { array, cursorPattern, id, readBotSessions, readItem, record, text } from './response.ts';
 
-export type OwnerMethod = 'bots.roster' | 'bots.items.owner.list' | 'bots.items.owner.show' | 'bots.items.owner.comment' | 'bots.items.owner.status';
+export type OwnerMethod = 'bots.roster' | 'bots.chatTree' | 'bots.chats' | 'agentSession.history' | 'bots.items.owner.list' | 'bots.items.owner.show' | 'bots.items.owner.comment' | 'bots.items.owner.status';
 export type OwnerRequest = (method: OwnerMethod, params: object) => Promise<unknown>;
 
 export class OrcaRequestRejected extends Error {}
@@ -19,6 +20,7 @@ export class RemoteOrcaAdapter implements ItemPort {
   readonly canReply: boolean;
   private readonly canChangeStatus: boolean;
   private readonly canWait: boolean;
+  private readonly journalHandoffs = new Map<string, { activity?: string; links: SessionHandoff[] }>();
 
   constructor(private readonly invoke: OwnerRequest, capabilities: readonly string[], {readOnly = false, repliesOnly = false} = {}) {
     this.canReply = !readOnly && [
@@ -42,11 +44,49 @@ export class RemoteOrcaAdapter implements ItemPort {
 
   async listBots(): Promise<Bot[]> {
     const result = record(await this.invoke('bots.roster', { withoutChats: false }));
-    return array(result.bots).map(value => {
+    const bots = array(result.bots).map(value => {
       const bot = record(value);
       const sessions = readBotSessions(bot.chats ?? bot.sessions);
       return { id: id(bot.id), name: text(bot.name), ...(sessions ? { sessions } : {}) };
     });
+    if (bots.length < 2) return bots;
+    const chats = await readChatCatalog(bots, async bot => {
+      try {
+        return readChats(record(await this.invoke('bots.chatTree', { botId: bot.id })).chats);
+      } catch {
+        return readChats(record(await this.invoke('bots.chats', { botId: bot.id, all: true })).chats);
+      }
+    });
+    const candidates = chats.flat().filter(({ session, side }) =>
+      side && (!this.journalHandoffs.has(session.id) ||
+        this.journalHandoffs.get(session.id)?.activity !== session.updatedAt)
+    ).sort((a, b) => (b.session.updatedAt ?? '').localeCompare(a.session.updatedAt ?? ''));
+    // Inspect recent side chats first and reuse their provenance while the roster is unchanged.
+    await Promise.allSettled(candidates.slice(0, 8).map(({ session }) => this.refreshChatHandoffs(session)));
+    const knownChats = new Set(chats.flat().map(chat => chat.session.id));
+    for (const sessionId of this.journalHandoffs.keys()) {
+      if (!knownChats.has(sessionId)) this.journalHandoffs.delete(sessionId);
+    }
+    return projectHandoffChats(bots, chats, session => this.journalHandoffs.get(session.id)?.links ?? []);
+  }
+
+  private async refreshChatHandoffs(session: BotSession): Promise<void> {
+    const prior = this.journalHandoffs.get(session.id);
+    let links = prior?.links ?? [];
+    let cursor: unknown;
+    for (let page = 0; page < (prior ? 1 : 3); page++) {
+      const result = record(await this.invoke('agentSession.history', {
+        sessionId: session.id, direction: cursor ? 'before' : 'tail', limit: 80,
+        ...(cursor ? { cursor } : {})
+      }));
+      const history = record(result.page);
+      if (history.sessionId !== session.id) return;
+      links = mergeHandoffs(links, readJournalHandoffs(history.items, result.ok === true && history.hasOlder === false));
+      if (history.hasOlder !== true) break;
+      cursor = record(history.window).nextCursor;
+      if (!cursor) break;
+    }
+    this.journalHandoffs.set(session.id, { activity: session.updatedAt, links });
   }
 
   async listItems({ botId, cursor, status }: ListQuery): Promise<Page> {

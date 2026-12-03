@@ -1,7 +1,7 @@
 {
   "name": "orca-activity-deck",
   "description": "Orca Activity Deck for reviewing Orca Bot Items, following handoffs, and responding across devices.",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "workspaces": [
     "apps/*",

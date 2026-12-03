@@ -83,3 +83,28 @@ test('reads Orca Dispatch lineage, reports and conversation provenance from Item
   ]);
   assert.deepEqual(detail.dispatches, listed?.dispatches);
 });
+
+test('the local read adapter finds cross-Bot handoffs in Orca mail without exposing its text', async () => {
+  const adapter = new OrcaReadAdapter(async args => ({
+    ok: true,
+    result: args[0] === 'orchestration' ? { messages: [
+      { type: 'handoff', from_handle: 'orca_session_id:planner-chat', to_handle: 'orca_session_id:ops-chat',
+        subject: 'Deploy a canary', body: 'Source Item: #42\nPrivate rollout notes.' },
+      { type: 'handoff', from_handle: 'orca_session_id:planner-chat', to_handle: 'orca_session_id:unlinked',
+        subject: 'Review the rollout plan', body: 'Look at Item #42 on the target Bot.' },
+      { type: 'status', from_handle: 'orca_session_id:planner-chat', to_handle: 'orca_session_id:ops-chat',
+        subject: 'Item #41' }
+    ] } : args[1] === 'list' ? { bots: [
+      { id: 'planner', name: 'Planner' },
+      { id: 'ops', name: 'Operations' }
+    ] } : { chats: args.includes('planner')
+      ? [{ id: 'planner-chat', title: 'Release planning', home: true }]
+      : [{ id: 'ops-chat', title: 'Planner: Deploy a canary', home: false },
+        { id: 'unlinked', title: 'Planner: Review the rollout plan', home: false }] }
+  }));
+
+  const bots = await adapter.listBots();
+  assert.deepEqual(bots[1]?.sessions?.[0]?.handoffs, [{ sourceSessionId: 'planner-chat', itemNumber: 42, sourceBotId: 'planner' }]);
+  assert.equal(bots[1]?.sessions?.[1]?.handoffs, undefined);
+  assert.doesNotMatch(JSON.stringify(bots), /Private rollout notes/);
+});

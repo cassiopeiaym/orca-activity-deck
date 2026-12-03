@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type {
-  Bot, Item, ItemPort, ListQuery, Page, Ref, Status
+  Bot, Item, ItemPort, ListQuery, Page, Ref, SessionHandoff, Status
 } from '../../core/src/index.ts';
 
+import { mergeHandoffs, projectHandoffChats, readChatCatalog, readChats, readLocalHandoffs } from './chat-handoffs.ts';
 import { array, cursorPattern, id, readItem, record, text } from './response.ts';
 export { RemoteOrcaAdapter, OrcaRequestRejected } from './remote.ts';
 export { connectWithPairingCode, type PairedOrca } from './paired.ts';
@@ -36,6 +37,8 @@ async function runLocalOrca(args: string[]): Promise<unknown> {
 }
 
 export class OrcaReadAdapter implements ItemPort {
+  private localHandoffs = new Map<string, SessionHandoff[]>();
+
   constructor(private readonly invoke: OrcaRunner = runLocalOrca) {}
 
   private async result(args: string[]): Promise<Record<string, unknown>> {
@@ -46,10 +49,23 @@ export class OrcaReadAdapter implements ItemPort {
 
   async listBots(): Promise<Bot[]> {
     const result = await this.result(['bot', 'list']);
-    return array(result.bots).map(value => {
+    const bots = array(result.bots).map(value => {
       const bot = record(value);
       return { id: id(bot.id), name: text(bot.name) };
     });
+    if (bots.length < 2) return bots;
+    const [chats, recent] = await Promise.all([
+      readChatCatalog(bots, async bot => readChats((await this.result(['bot', 'chats', '--bot', bot.id, '--all'])).chats)),
+      this.result(['orchestration', 'inbox', '--limit', '100'])
+        .then(result => readLocalHandoffs(result.messages)).catch(() => new Map<string, SessionHandoff[]>())
+    ]);
+    const handoffs = new Map<string, SessionHandoff[]>();
+    for (const { session } of chats.flat()) {
+      const links = mergeHandoffs(this.localHandoffs.get(session.id) ?? [], recent.get(session.id) ?? []);
+      if (links.length) handoffs.set(session.id, links);
+    }
+    this.localHandoffs = handoffs;
+    return projectHandoffChats(bots, chats, session => handoffs.get(session.id) ?? []);
   }
 
   async listItems(query: ListQuery): Promise<Page> {
