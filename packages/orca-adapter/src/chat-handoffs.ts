@@ -17,19 +17,21 @@ function sessionAddress(value: unknown): string | undefined {
     ? optionalId(value.slice(addressPrefix.length)) : undefined;
 }
 
-function handoffOf(sourceSessionId: string, subject: string, body: string, openedAt?: number): SessionHandoff | undefined {
+function handoffOf(sourceSessionId: string, subject: string, body: string, openedAt?: number): SessionHandoff {
   // The title is the sender's subject. Only a declaration of the source Item identifies an Item.
   const text = subject.slice(0, 400) + '\n' + body.slice(0, 1600);
   const origin = /(?:^|[\n\[])[ \t]*(?:(?:source|origin(?:ating)?|parent)\s+item|from item)(?:\s+(?:id|uid))?\s*[:=]?\s*(?:bot-item:)?#?\s*["']?([a-f\d-]+)\b/gim;
   const references = [...new Set([...text.matchAll(origin)].map(match => match[1]!))];
-  if (references.length === 0 && openedAt !== undefined) return { sourceSessionId, openedAt };
   const uids = [...new Set(references.filter(reference => itemUidPattern.test(reference)).map(reference => reference.toLowerCase()))];
   if (uids.length === 1) return { sourceSessionId, itemUid: uids[0]! };
   if (uids.length === 0 && references.length === 1 && /^\d+$/.test(references[0]!)) {
     const itemNumber = Number(references[0]);
     if (Number.isSafeInteger(itemNumber) && itemNumber > 0) return { sourceSessionId, itemNumber };
   }
-  return undefined;
+  return {
+    sourceSessionId, viaSession: true,
+    ...(references.length === 0 && openedAt !== undefined ? { openedAt } : {})
+  };
 }
 
 export function readLocalHandoffs(value: unknown): Map<string, SessionHandoff[]> {
@@ -41,7 +43,6 @@ export function readLocalHandoffs(value: unknown): Map<string, SessionHandoff[]>
     const target = sessionAddress(row.to_handle);
     if (!source || !target || source === target) continue;
     const handoff = handoffOf(source, typeof row.subject === 'string' ? row.subject : '', typeof row.body === 'string' ? row.body : '');
-    if (!handoff) continue;
     const previous = byTarget.get(target) ?? [];
     previous.push(handoff);
     byTarget.set(target, previous);
@@ -78,13 +79,13 @@ export function readJournalHandoffs(items: unknown, firstPage = false): SessionH
     const senders = new Map(list(from.senders).flatMap(rawSender => {
       const sender = object(rawSender);
       const party = object(sender.party);
-      const address = sessionAddress(party.address);
-      const session = optionalId(party.orcaSessionId);
-      return address && session && sender.bot === true ? [[party.address, session] as const] : [];
+      const address = party.address;
+      const session = optionalId(party.orcaSessionId) ?? sessionAddress(address);
+      return typeof address === 'string' && session ? [[address, session] as const] : [];
     }));
     for (const rawMessage of messages) {
       const message = object(rawMessage);
-      const source = senders.get(message.from);
+      const source = typeof message.from === 'string' ? senders.get(message.from) : undefined;
       const content = object(message.content);
       const subject = fieldRange(text, content.subject);
       if (!source || !subject) continue;
@@ -95,40 +96,47 @@ export function readJournalHandoffs(items: unknown, firstPage = false): SessionH
       const description = fieldRange(text, content.body);
       const opening = messages.length === 1 ? openedAt : undefined;
       const handoff = handoffOf(source, text.slice(...subject), description ? text.slice(...description) : '', opening);
-      if (handoff) handoffs.push(handoff);
+      handoffs.push(handoff);
     }
   }
   return handoffs;
 }
 
-export function mergeHandoffs(...groups: (readonly SessionHandoff[])[]): SessionHandoff[] {
-  const unique = new Map<string, SessionHandoff>();
-  for (const handoff of groups.flat()) {
-    unique.set(JSON.stringify([handoff.sourceSessionId, handoff.itemUid, handoff.itemNumber, handoff.openedAt]), handoff);
-  }
-  const exactSources = new Set([...unique.values()].filter(link => link.openedAt === undefined).map(link => link.sourceSessionId));
-  return [...unique.values()].filter(link => link.openedAt === undefined || !exactSources.has(link.sourceSessionId));
-}
+export type SessionLaunch = { sessionId: string; title: string; handoff: SessionHandoff };
 
-export type ReadChat = { session: BotSession; side: boolean };
-
-export function readChats(value: unknown): ReadChat[] {
-  return list(value).flatMap(raw => {
-    const [session] = readBotSessions([raw]) ?? [];
-    if (!session) return [];
-    const chat = object(raw);
-    return [{ session, side: chat.origin === 'side' || chat.home === false }];
+export function readJournalLaunches(sourceSessionId: string, items: unknown): SessionLaunch[] {
+  return list(items).flatMap(row => {
+    const body = object(object(row).body);
+    if (body.kind !== 'agent-start' && body.kind !== 'agent-handoff') return [];
+    const sender = object(body.kind === 'agent-start' ? body.worker : body.agent);
+    const party = object(sender.party);
+    const sessionId = optionalId(party.orcaSessionId) ?? sessionAddress(party.address);
+    if (!sessionId || sessionId === sourceSessionId) return [];
+    const dispatchId = body.kind === 'agent-start' ? optionalId(body.dispatchId) : undefined;
+    const title = typeof sender.name === 'string' ? sender.name.trim().slice(0, 200) : '';
+    return [{ sessionId, title, handoff: { sourceSessionId, viaSession: true as const, ...(dispatchId ? { dispatchId } : {}) } }];
   });
 }
 
+export function mergeHandoffs(...groups: (readonly SessionHandoff[])[]): SessionHandoff[] {
+  const unique = new Map<string, SessionHandoff>();
+  for (const handoff of groups.flat()) {
+    const dispatchId = handoff.viaSession ? handoff.dispatchId : undefined;
+    unique.set(JSON.stringify([handoff.sourceSessionId, handoff.itemUid, handoff.itemNumber,
+      handoff.viaSession, handoff.openedAt, dispatchId]), handoff);
+  }
+  const exactSources = new Set([...unique.values()].filter(link => link.itemUid || link.itemNumber).map(link => link.sourceSessionId));
+  return [...unique.values()].filter(link => link.itemUid || link.itemNumber ||
+    (link.viaSession && link.dispatchId) || !exactSources.has(link.sourceSessionId));
+}
+
 export async function readChatCatalog(
-  bots: Bot[],
-  load: (bot: Bot) => Promise<ReadChat[]>
-): Promise<ReadChat[][]> {
+  bots: Bot[], load: (bot: Bot) => Promise<BotSession[] | undefined>
+): Promise<BotSession[][]> {
   return Promise.all(bots.map(async bot => {
-    if (bot.sessions) return bot.sessions.map(session => ({ session, side: false }));
+    if (bot.sessions) return bot.sessions;
     try {
-      return await load(bot);
+      return (await load(bot)) ?? [];
     } catch {
       // A host that can't read its conversations still supports the Item board.
       return [];
@@ -136,29 +144,65 @@ export async function readChatCatalog(
   }));
 }
 
+function idsOf(session: BotSession): string[] {
+  return session.liveSessionId ? [session.id, session.liveSessionId] : [session.id];
+}
+
+/** Fold persisted launch cards into the host's Bot chat inventory before reading child journals. */
+export function includeLaunchedSessions(
+  catalog: BotSession[][], launchesOf: (sessionId: string) => readonly SessionLaunch[]
+): { catalog: BotSession[][]; links: Map<string, SessionHandoff[]> } {
+  const sessions = catalog.map(group => [...group]);
+  const occupied = new Map<string, string>();
+  const links = new Map<string, SessionHandoff[]>();
+  for (const group of sessions) {
+    for (const session of group) {
+      for (const id of idsOf(session)) occupied.set(id, session.id);
+    }
+  }
+  for (const group of sessions) {
+    for (const source of group) {
+      for (const id of idsOf(source)) {
+        for (const launch of launchesOf(id)) {
+          const existing = occupied.get(launch.sessionId);
+          const target = existing ?? launch.sessionId;
+          if (!existing) {
+            occupied.set(target, target);
+            group.push({ id: target, title: launch.title, agent: true });
+          }
+          const handoffs = links.get(target) ?? [];
+          handoffs.push(launch.handoff);
+          links.set(target, handoffs);
+        }
+      }
+    }
+  }
+  return { catalog: sessions, links };
+}
+
 /** Keep unrelated conversations and raw mail out of the Widget's Bot responses. */
 export function projectHandoffChats(
-  bots: Bot[], catalog: ReadChat[][], linksOf: (session: BotSession) => SessionHandoff[]
+  bots: Bot[], catalog: BotSession[][], linksOf: (session: BotSession) => SessionHandoff[]
 ): Bot[] {
-  const owners = new Map<string, Set<string>>();
+  const owners = new Map<string, Map<string, string>>();
   catalog.forEach((chats, index) => {
-    for (const { session } of chats) {
-      const botsForChat = owners.get(session.id) ?? new Set<string>();
-      botsForChat.add(bots[index]!.id);
-      owners.set(session.id, botsForChat);
+    for (const session of chats) {
+      for (const id of idsOf(session)) {
+        const botsForChat = owners.get(id) ?? new Map<string, string>();
+        botsForChat.set(bots[index]!.id, session.id);
+        owners.set(id, botsForChat);
+      }
     }
   });
   return bots.map((bot, index) => {
-    if (bot.sessions) return bot;
-    const sessions = (catalog[index] ?? []).flatMap(({ session }) => {
+    const sessions = (catalog[index] ?? []).flatMap(session => {
       const handoffs = linksOf(session).flatMap(link => {
         const source = owners.get(link.sourceSessionId);
         if (source && source.size !== 1) return [];
-        const sourceBotId = source ? [...source][0] : undefined;
-        if (sourceBotId === bot.id) return [];
-        return [sourceBotId ? { ...link, sourceBotId } : link];
+        const owner = source?.entries().next().value;
+        return [owner ? { ...link, sourceBotId: owner[0], sourceSessionId: owner[1] } : link];
       });
-      return handoffs.length ? [{ ...session, handoffs }] : [];
+      return handoffs.length ? [{ ...session, handoffs: mergeHandoffs(handoffs) }] : [];
     });
     return sessions.length ? { ...bot, sessions } : bot;
   });

@@ -139,6 +139,7 @@ export function readBotSessions(value: unknown): BotSession[] | undefined {
     const entry = raw as Record<string, unknown>;
     const sessionId = optionalId(entry.id ?? entry.chatId ?? entry.sessionId);
     const title = optionalText(entry.title ?? entry.name ?? entry.topic);
+    const liveSessionId = optionalId(entry.liveSessionId);
     if (!sessionId || !title) continue;
     const rawState = optionalText(entry.live ?? entry.state ?? entry.status);
     const state: BotSession['state'] =
@@ -151,7 +152,10 @@ export function readBotSessions(value: unknown): BotSession[] | undefined {
     const updatedAt = typeof ts === 'number' && Number.isSafeInteger(ts) && ts >= 0 && ts <= 8.64e15
       ? new Date(ts).toISOString()
       : optionalText(ts);
-    sessions.push({ id: sessionId, title, ...(state ? { state } : {}), ...(updatedAt ? { updatedAt } : {}) });
+    sessions.push({
+      id: sessionId, title, ...(state ? { state } : {}), ...(updatedAt ? { updatedAt } : {}),
+      ...(liveSessionId && liveSessionId !== sessionId ? { liveSessionId } : {})
+    });
   }
   return sessions.length ? sessions : undefined;
 }

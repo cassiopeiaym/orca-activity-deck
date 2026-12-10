@@ -58,6 +58,8 @@ jobs:
           test "${#debs[@]}" -eq 1
           deb="${debs[0]}"
           test "$(dpkg-deb -f "$deb" Package)" = orca-usb-bridge
+          version=$(node -p "require('./apps/usb-bridge/package.json').version")
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
           sudo apt-get update
           sudo apt-get install -y python3-gi gir1.2-gtk-3.0 xvfb xauth "$deb"
           sudo loginctl enable-linger "$(id -un)"

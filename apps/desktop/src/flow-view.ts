@@ -118,20 +118,21 @@ export function createFlowView(
     const group = node('ul', depth ? 'flow-branches flow-nested' : 'flow-branches');
     const targets = [];
     for (const branch of branches) {
-      const title = branch.title ?? (branch.botId
+      const title = branch.title ?? (branch.botId && !branch.agent
         ? chatTitle(bots, branch.botId, branch.sessionId)
         : t('flow.worker'));
       const context = branch.item ? itemTitle(branch.item) : undefined;
       const notes = [];
       if (depth) notes.push(t('flow.redelegated'));
       if (branch.relation === 'conversation') {
-        notes.push(t(branch.inferred ? 'flow.possibleHandoff' : 'flow.chatHandoff'));
+        notes.push(t(branch.inferred ? 'flow.possibleHandoff'
+          : branch.sessionScoped ? 'flow.sessionHandoff' : 'flow.chatHandoff'));
       }
       if (branch.reference) notes.push(t('flow.reference'));
       if (context) notes.push(context);
       const button = renderCard({
         key: branch.key, title,
-        owner: branch.botId ? botName(bots, branch.botId) : branch.host ?? t('flow.worker'),
+        owner: branch.botId && !branch.agent ? botName(bots, branch.botId) : branch.host ?? t('flow.worker'),
         status: branch.status ?? 'unknown',
         item: branch.item, context, notes, inferred: branch.inferred,
         incoming: branch.sourceItem ? t(branch.inferred ? 'flow.possibleFromItem' : 'flow.fromItem', {
