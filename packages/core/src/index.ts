@@ -1,8 +1,9 @@
 export type Status = 'planned' | 'in_progress' | 'waiting' | 'needs_you' | 'closed';
 export type SessionHandoff = { sourceSessionId: string; sourceBotId?: string } & (
-  { itemUid: string; itemNumber?: never; openedAt?: never } |
-  { itemUid?: never; itemNumber: number; openedAt?: never } |
-  { itemUid?: never; itemNumber?: never; openedAt: number }
+  { itemUid: string; itemNumber?: never; openedAt?: never; viaSession?: never } |
+  { itemUid?: never; itemNumber: number; openedAt?: never; viaSession?: never } |
+  { itemUid?: never; itemNumber?: never; openedAt: number; viaSession?: never } |
+  { itemUid?: never; itemNumber?: never; viaSession: true; openedAt?: number; dispatchId?: string }
 );
 export type BotSession = {
   id: string;
@@ -10,6 +11,8 @@ export type BotSession = {
   state?: 'active' | 'idle' | 'waiting' | 'closed';
   updatedAt?: string;
   handoffs?: SessionHandoff[];
+  liveSessionId?: string;
+  agent?: boolean;
 };
 export type Bot = { id: string; name: string; sessions?: BotSession[] };
 export type Choice = { id: string; label: string; description: string };

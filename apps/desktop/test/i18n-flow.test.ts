@@ -93,7 +93,10 @@ test('Orca adapter parses optional bot sessions and item handoff links defensive
   }, ['bots.items.v1']);
 
   const bots = await adapter.listBots();
-  assert.deepEqual(calls, [['bots.roster', { withoutChats: false }], ['bots.chatTree', { botId: 'bot-ops' }]]);
+  assert.deepEqual(calls, [
+    ['bots.roster', { withoutChats: false }], ['bots.chatTree', { botId: 'bot-ops' }],
+    ['agentSession.history', { sessionId: 'chat-1', direction: 'tail', limit: 80 }]
+  ]);
   assert.equal(bots[0]?.sessions?.[0]?.title, 'Release Planning');
   assert.equal(bots[1]?.sessions, undefined);
 });

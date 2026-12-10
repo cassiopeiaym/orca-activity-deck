@@ -4,8 +4,8 @@ import type {
   Bot, Item, ItemPort, ListQuery, Page, Ref, SessionHandoff, Status
 } from '../../core/src/index.ts';
 
-import { mergeHandoffs, projectHandoffChats, readChatCatalog, readChats, readLocalHandoffs } from './chat-handoffs.ts';
-import { array, cursorPattern, id, readItem, record, text } from './response.ts';
+import { includeLaunchedSessions, mergeHandoffs, projectHandoffChats, readChatCatalog, readLocalHandoffs, type SessionLaunch } from './chat-handoffs.ts';
+import { array, cursorPattern, id, readBotSessions, readItem, record, text } from './response.ts';
 export { RemoteOrcaAdapter, OrcaRequestRejected } from './remote.ts';
 export { connectWithPairingCode, type PairedOrca } from './paired.ts';
 
@@ -53,19 +53,33 @@ export class OrcaReadAdapter implements ItemPort {
       const bot = record(value);
       return { id: id(bot.id), name: text(bot.name) };
     });
-    if (bots.length < 2) return bots;
+    if (!bots.length) return bots;
     const [chats, recent] = await Promise.all([
-      readChatCatalog(bots, async bot => readChats((await this.result(['bot', 'chats', '--bot', bot.id, '--all'])).chats)),
+      readChatCatalog(bots, async bot => readBotSessions((await this.result(['bot', 'chats', '--bot', bot.id, '--all'])).chats)),
       this.result(['orchestration', 'inbox', '--limit', '100'])
         .then(result => readLocalHandoffs(result.messages)).catch(() => new Map<string, SessionHandoff[]>())
     ]);
+    const targets = new Set([...this.localHandoffs.keys(), ...recent.keys()]);
+    const byTarget = new Map<string, SessionHandoff[]>();
+    const bySource = new Map<string, SessionLaunch[]>();
+    for (const sessionId of targets) {
+      const links = mergeHandoffs(this.localHandoffs.get(sessionId) ?? [], recent.get(sessionId) ?? []);
+      byTarget.set(sessionId, links);
+      for (const handoff of links) {
+        const children = bySource.get(handoff.sourceSessionId) ?? [];
+        children.push({ sessionId, title: '', handoff });
+        bySource.set(handoff.sourceSessionId, children);
+      }
+    }
+    const { catalog, links } = includeLaunchedSessions(chats, sessionId => bySource.get(sessionId) ?? []);
     const handoffs = new Map<string, SessionHandoff[]>();
-    for (const { session } of chats.flat()) {
-      const links = mergeHandoffs(this.localHandoffs.get(session.id) ?? [], recent.get(session.id) ?? []);
-      if (links.length) handoffs.set(session.id, links);
+    for (const session of catalog.flat()) {
+      const combined = mergeHandoffs(links.get(session.id) ?? [], byTarget.get(session.id) ?? [],
+        (session.liveSessionId && byTarget.get(session.liveSessionId)) || []);
+      if (combined.length) handoffs.set(session.id, combined);
     }
     this.localHandoffs = handoffs;
-    return projectHandoffChats(bots, chats, session => handoffs.get(session.id) ?? []);
+    return projectHandoffChats(bots, catalog, session => handoffs.get(session.id) ?? []);
   }
 
   async listItems(query: ListQuery): Promise<Page> {
