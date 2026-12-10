@@ -46,6 +46,8 @@ test('Orca read adapter handles local bot IDs, source statuses, replies, and cur
   await assert.rejects(() => adapter.submitChoice(), /원본 Orca/);
   assert.deepEqual(commands, [
     ['bot', 'list'],
+    ['bot', 'chats', '--bot', botId, '--all'],
+    ['orchestration', 'inbox', '--limit', '100'],
     ['bot', 'item', 'list', '--bot', botId, '--all', '--limit', '50', '--status', 'waiting', '--cursor', '1800000000000:9'],
     ['bot', 'item', 'show', itemUid]
   ]);
@@ -105,6 +107,23 @@ test('the local read adapter finds cross-Bot handoffs in Orca mail without expos
 
   const bots = await adapter.listBots();
   assert.deepEqual(bots[1]?.sessions?.[0]?.handoffs, [{ sourceSessionId: 'planner-chat', itemNumber: 42, sourceBotId: 'planner' }]);
-  assert.equal(bots[1]?.sessions?.[1]?.handoffs, undefined);
+  assert.deepEqual(bots[1]?.sessions?.[1]?.handoffs, [{ sourceSessionId: 'planner-chat', viaSession: true, sourceBotId: 'planner' }]);
   assert.doesNotMatch(JSON.stringify(bots), /Private rollout notes/);
+});
+
+
+test('local Orca follows mail from one Bot into sessions outside its chat list', async () => {
+  const adapter = new OrcaReadAdapter(async args => ({
+    ok: true,
+    result: args[0] === 'orchestration' ? { messages: [
+      { type: 'handoff', from_handle: 'orca_session_id:home', to_handle: 'orca_session_id:child' },
+      { type: 'handoff', from_handle: 'orca_session_id:child', to_handle: 'orca_session_id:nested' },
+      { type: 'handoff', from_handle: 'orca_session_id:other', to_handle: 'orca_session_id:unrelated' }
+    ] } : args[1] === 'list' ? { bots: [{ id: 'planner', name: 'Planner' }] }
+      : { chats: [{ id: 'home', title: 'Planning', home: true }] }
+  }));
+  const [bot] = await adapter.listBots();
+  assert.deepEqual(bot?.sessions?.map(session => [session.id, session.handoffs?.[0]?.sourceSessionId]), [
+    ['child', 'home'], ['nested', 'child']
+  ]);
 });

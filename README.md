@@ -37,15 +37,17 @@ Open **Explore Demo First** on the initial connection screen to practice. Demo I
 
 ### Follow a delegation in Flow
 
-![English Flow showing the Item, its starting conversation, a Bot handoff, a nested worker, and the selected worker's result.](screenshots/flow.png)
+![English Flow showing an Item, its starting conversation, a direct Item handoff, and a session handoff between Bots.](screenshots/flow.png)
 
 1. Open **Flow** and pick an Item. The default is the most recently updated **In Progress** Item. When no Item is in progress, Flow opens the most recently updated Item of any status. Your selection stays in place during a refresh while the Item remains visible.
 2. Follow the arrows from **Item** to **Starting conversation** and then to **Delegated conversations and work**. A re-delegation appears below its parent. On a narrow screen, read the diagram from top to bottom.
 3. Select a conversation or worker to see the available summary or recorded result. Select **Open Item details** to inspect an associated Item, including a question if one is available.
 
-The Item picker follows the board filters. A visible Item's graph can still show a related conversation in another Bot, including a chat that never created an Item of its own. Flow uses Orca's direct Item and Dispatch links first. For Bot handoff messages, it can also use an explicit origin in the message, such as `Source Item: #42` or `Source Item UID: <uid>`. The Item number is resolved within the sending Bot.
+The Item picker follows the board filters. Flow follows Orca's recorded session links from the selected Item's starting chat through each handoff, including chats that never created an Item of their own. It follows both same-Bot handoffs and handoffs between Bots. A return to an already drawn session is marked as a shared connection.
 
-When the original handoff can be read but does not identify an Item, **Show possible handoffs** can show a tentative link. This option uses the verified sending conversation, the first handoff in the receiving chat, and a recent update to the sender's only in-progress Item, which must belong to that conversation. Multiple in-progress Items and incomplete board reads leave the match unresolved. Possible handoffs are labelled in the diagram and hidden by default.
+Direct Item links and Dispatch links stay with the Item they name. An explicit origin in a handoff, such as `Source Item: #42` or `Source Item UID: <uid>`, can also identify the source Item. Item numbers are scoped to the sending Bot. A handoff recorded only between sessions is labelled **Linked through session**. When two Items share their starting chat, that session branch can appear on both graphs. On supported owner connections Flow can also discover workers from Orca's recorded launch events. The local CLI discovers session links from recent orchestration mail.
+
+**Show possible handoffs** is optional. When a recorded opening handoff names its sending conversation and there is exactly one recently updated in-progress Item for that Bot, the graph can suggest an Item match. The suggestion stays labelled and is hidden by default.
 
 ### Answer a Needs You Item
 

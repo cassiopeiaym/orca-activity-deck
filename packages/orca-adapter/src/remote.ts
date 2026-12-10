@@ -1,6 +1,6 @@
 import type { Bot, BotSession, ChoiceRequest, SessionHandoff, Item, ItemPort, ListQuery, MutationResult, Page, Ref, Status, StatusRequest } from '../../core/src/index.ts';
 import { validateWaitingNote } from '../../core/src/index.ts';
-import { mergeHandoffs, projectHandoffChats, readChatCatalog, readChats, readJournalHandoffs } from './chat-handoffs.ts';
+import { includeLaunchedSessions, mergeHandoffs, projectHandoffChats, readChatCatalog, readJournalHandoffs, readJournalLaunches, type SessionLaunch } from './chat-handoffs.ts';
 import { array, cursorPattern, id, readBotSessions, readItem, record, text } from './response.ts';
 
 export type OwnerMethod = 'bots.roster' | 'bots.chatTree' | 'bots.chats' | 'agentSession.history' | 'bots.items.owner.list' | 'bots.items.owner.show' | 'bots.items.owner.comment' | 'bots.items.owner.status';
@@ -20,7 +20,10 @@ export class RemoteOrcaAdapter implements ItemPort {
   readonly canReply: boolean;
   private readonly canChangeStatus: boolean;
   private readonly canWait: boolean;
-  private readonly journalHandoffs = new Map<string, { activity?: string; links: SessionHandoff[] }>();
+  private readonly journalAttempts = new Map<string, number>();
+  private readonly journalHandoffs = new Map<string, {
+    activity?: string; links: SessionHandoff[]; launches: SessionLaunch[]; cursor?: unknown
+  }>();
 
   constructor(private readonly invoke: OwnerRequest, capabilities: readonly string[], {readOnly = false, repliesOnly = false} = {}) {
     this.canReply = !readOnly && [
@@ -49,32 +52,51 @@ export class RemoteOrcaAdapter implements ItemPort {
       const sessions = readBotSessions(bot.chats ?? bot.sessions);
       return { id: id(bot.id), name: text(bot.name), ...(sessions ? { sessions } : {}) };
     });
-    if (bots.length < 2) return bots;
-    const chats = await readChatCatalog(bots, async bot => {
+    if (!bots.length) return bots;
+    const nativeChats = await readChatCatalog(bots, async bot => {
       try {
-        return readChats(record(await this.invoke('bots.chatTree', { botId: bot.id })).chats);
+        return readBotSessions(record(await this.invoke('bots.chatTree', { botId: bot.id })).chats);
       } catch {
-        return readChats(record(await this.invoke('bots.chats', { botId: bot.id, all: true })).chats);
+        return readBotSessions(record(await this.invoke('bots.chats', { botId: bot.id, all: true })).chats);
       }
     });
-    const candidates = chats.flat().filter(({ session, side }) =>
-      side && (!this.journalHandoffs.has(session.id) ||
-        this.journalHandoffs.get(session.id)?.activity !== session.updatedAt)
-    ).sort((a, b) => (b.session.updatedAt ?? '').localeCompare(a.session.updatedAt ?? ''));
-    // Inspect recent side chats first and reuse their provenance while the roster is unchanged.
-    await Promise.allSettled(candidates.slice(0, 8).map(({ session }) => this.refreshChatHandoffs(session)));
-    const knownChats = new Set(chats.flat().map(chat => chat.session.id));
-    for (const sessionId of this.journalHandoffs.keys()) {
-      if (!knownChats.has(sessionId)) this.journalHandoffs.delete(sessionId);
+    const launchesOf = (id: string) => this.journalHandoffs.get(id)?.launches ?? [];
+    const current = includeLaunchedSessions(nativeChats, launchesOf);
+    const probe = (sessions: BotSession[][]) => sessions.flat().flatMap(session => session.liveSessionId
+      ? [session, { ...session, id: session.liveSessionId }] : [session]);
+    const now = Date.now();
+    const lastAttempt = (session: BotSession) => this.journalAttempts.get(session.id) ?? 0;
+    const candidates = probe(current.catalog).filter(session => {
+      const prior = this.journalHandoffs.get(session.id);
+      const retryDue = now - lastAttempt(session) >= 15_000;
+      if (!prior) return retryDue;
+      return prior.activity !== session.updatedAt || prior.cursor || (session.agent && retryDue);
+    }).sort((a, b) => lastAttempt(a) - lastAttempt(b) || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+    // A long conversation continues paging on future board polls.
+    await Promise.allSettled(candidates.slice(0, 8).map(session => {
+      this.journalAttempts.set(session.id, now);
+      return this.refreshChatHandoffs(session);
+    }));
+    const latest = includeLaunchedSessions(nativeChats, launchesOf);
+    const knownChats = new Set(probe(latest.catalog).map(chat => chat.id));
+    for (const sessionId of this.journalAttempts.keys()) {
+      if (knownChats.has(sessionId)) continue;
+      this.journalHandoffs.delete(sessionId);
+      this.journalAttempts.delete(sessionId);
     }
-    return projectHandoffChats(bots, chats, session => this.journalHandoffs.get(session.id)?.links ?? []);
+    return projectHandoffChats(bots, latest.catalog, session => mergeHandoffs(
+      this.journalHandoffs.get(session.id)?.links ?? [],
+      (session.liveSessionId && this.journalHandoffs.get(session.liveSessionId)?.links) || [],
+      latest.links.get(session.id) ?? []
+    ));
   }
 
   private async refreshChatHandoffs(session: BotSession): Promise<void> {
     const prior = this.journalHandoffs.get(session.id);
+    let cursor = prior?.activity === session.updatedAt ? prior?.cursor : undefined;
     let links = prior?.links ?? [];
-    let cursor: unknown;
-    for (let page = 0; page < (prior ? 1 : 3); page++) {
+    const launches = [...(prior?.launches ?? [])];
+    for (let page = 0; page < 3; page++) {
       const result = record(await this.invoke('agentSession.history', {
         sessionId: session.id, direction: cursor ? 'before' : 'tail', limit: 80,
         ...(cursor ? { cursor } : {})
@@ -82,11 +104,16 @@ export class RemoteOrcaAdapter implements ItemPort {
       const history = record(result.page);
       if (history.sessionId !== session.id) return;
       links = mergeHandoffs(links, readJournalHandoffs(history.items, result.ok === true && history.hasOlder === false));
-      if (history.hasOlder !== true) break;
-      cursor = record(history.window).nextCursor;
-      if (!cursor) break;
+      launches.push(...readJournalLaunches(session.id, history.items));
+      const next = history.hasOlder === true ? record(history.window).nextCursor : undefined;
+      if (!next || JSON.stringify(next) === JSON.stringify(cursor)) {
+        cursor = undefined;
+        break;
+      }
+      cursor = next;
     }
-    this.journalHandoffs.set(session.id, { activity: session.updatedAt, links });
+    const distinct = new Map(launches.map(launch => [JSON.stringify([launch.sessionId, launch.handoff]), launch]));
+    this.journalHandoffs.set(session.id, { activity: session.updatedAt, links, launches: [...distinct.values()], cursor });
   }
 
   async listItems({ botId, cursor, status }: ListQuery): Promise<Page> {

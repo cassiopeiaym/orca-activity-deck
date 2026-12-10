@@ -86,7 +86,8 @@ test('shows a delegated Bot conversation without a target Item from an exact, Bo
   assert.equal(graph.children[0]?.title, 'Planner: Canary audit');
   assert.equal(graph.children[0]?.botId, 'ops');
   assert.equal(graph.children[0]?.status, 'in_progress');
-  assert.equal(graph.children[0]?.children.length, 0);
+  assert.equal(graph.children[0]?.children[0]?.sessionId, 'review-chat');
+  assert.equal(graph.children[0]?.children[0]?.sessionScoped, true);
   const childItem = item('ops', 'checks', {
     sessionId: 'ops-chat', displayNumber: 77, handoffFrom: source
   });
@@ -138,4 +139,69 @@ test('time only suggests a verified opening handoff while its sending Bot has on
     { children: [], hasPossible: false });
   assert.deepEqual(buildFlowGraph(current, [current, another], bots, { showPossible: true }), { children: [], hasPossible: false });
   assert.deepEqual(buildFlowGraph({ ...current, status: 'closed' }, [], bots, { showPossible: true }), { children: [], hasPossible: false });
+});
+
+test('follows a recorded session chain from an Item through sessions with no Items', () => {
+  const root = item('planner', 'root', { sessionId: 'origin' });
+  const bots: Bot[] = [
+    { id: 'planner', name: 'Planner', sessions: [{
+      id: 'same-bot', title: 'Prepare rollout',
+      handoffs: [{ sourceSessionId: 'origin', viaSession: true }]
+    }] },
+    { id: 'ops', name: 'Operations', sessions: [{
+      id: 'ops', title: 'Run the canary',
+      handoffs: [{ sourceSessionId: 'same-bot', viaSession: true }]
+    }, {
+      id: 'unrelated', title: 'Separate work',
+      handoffs: [{ sourceSessionId: 'other', viaSession: true }]
+    }] }
+  ];
+  const graph = buildFlowGraph(root, [root], bots);
+  const first = graph.children[0];
+  assert.equal(graph.children.length, 1);
+  assert.equal(first?.sessionId, 'same-bot');
+  assert.equal(first?.sourceItem, undefined);
+  assert.equal(first?.sessionScoped, true);
+  assert.deepEqual(first?.children.map(child => child.sessionId), ['ops']);
+});
+
+test('retains the precise source Item and terminates session return links', () => {
+  const root = item('planner', 'focused', { displayNumber: 42, sessionId: 'shared' });
+  const other = item('planner', 'other', { displayNumber: 43, sessionId: 'shared' });
+  const bots: Bot[] = [
+    { id: 'planner', name: 'Planner', sessions: [{
+      id: 'shared', title: 'Shared starting chat',
+      handoffs: [{ sourceSessionId: 'ops', viaSession: true }]
+    }] },
+    { id: 'ops', name: 'Operations', sessions: [{
+      id: 'ops', title: 'Audit the canary',
+      handoffs: [{ sourceSessionId: 'shared', itemNumber: 42 }]
+    }] }
+  ];
+  const exact = buildFlowGraph(root, [root, other], bots).children[0];
+  assert.equal(exact?.sourceItem, root);
+  assert.equal(exact?.children[0]?.sessionId, 'shared');
+  assert.equal(exact?.children[0]?.reference, true);
+  assert.deepEqual(exact?.children[0]?.children, []);
+  assert.deepEqual(buildFlowGraph(other, [root, other], bots).children, []);
+});
+
+
+test('a worker launch with a known Dispatch is shown once and only on its linked Item', () => {
+  const root = item('planner', 'release', {
+    sessionId: 'shared',
+    dispatches: [{ id: 'dispatch-1', state: 'completed', title: 'Check the canary', report: 'All checks passed' }]
+  });
+  const sibling = item('planner', 'unrelated', { sessionId: 'shared' });
+  const bots: Bot[] = [{ id: 'planner', name: 'Planner', sessions: [
+    { id: 'worker', title: 'Canary checker', agent: true, handoffs: [
+      { sourceSessionId: 'shared', viaSession: true, dispatchId: 'dispatch-1' }
+    ] }
+  ] }];
+  const graph = buildFlowGraph(root, [root, sibling], bots);
+  assert.deepEqual(graph.children.map(node => [node.sessionId, node.status, node.summary]), [
+    ['worker', 'completed', 'All checks passed']
+  ]);
+  assert.equal(graph.children[0]?.sourceItem, root);
+  assert.equal(buildFlowGraph(sibling, [root, sibling], bots).children.length, 0);
 });
